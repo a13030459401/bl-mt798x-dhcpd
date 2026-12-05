@@ -19,7 +19,9 @@
 #   MULTI_LAYOUT        Enable multi MTD layout: 0 | 1            (default: 0)
 #   SIMG                Enable failsafe SIMG support: 0 | 1       (default: 0)
 #   UBIMNG              Enable failsafe UBI management: 0 | 1     (default: 0)
-#   TELNETD             Enable telnetd: 0 | 1                     (default: 0)
+#   TELNETD             Enable telnetd: 0 | 1                     (default: 1)
+#   NET_ABORT           Enable UBOOT:ABORT net abort: 0 | 1       (default: 1)
+#   IPADDR              Default U-Boot IP address                 (default: 192.168.1.1)
 #   NAND_RAW            Enable NAND raw OOB backup: 0 | 1         (default: 0)
 #   COPY_BL2            Copy bl2.img to output/: 0 | 1            (default: 1)
 #   FIP_COMPRESS        Enable FIP image compression (XZ): 0 | 1  (default: 0)
@@ -67,6 +69,8 @@ multilayout="${MULTI_LAYOUT:-0}"
 simg="${SIMG:-0}"
 UBIMNG="${UBIMNG:-0}"
 TELNETD="${TELNETD:-1}"
+NET_ABORT="${NET_ABORT:-1}"
+IPADDR="${IPADDR:-192.168.1.1}"
 NAND_RAW="${NAND_RAW:-0}"
 COPY_BL2="${COPY_BL2:-1}"
 FIP_COMPRESS="${FIP_COMPRESS:-0}"
@@ -410,6 +414,7 @@ print_configuration() {
 	info "Failsafe theme: ${FSTHEME}"
 	info "Failsafe functions: SIMG support: ${simg}, UBI Management support: ${UBIMNG}"
 	info "Telnetd support: ${TELNETD}, NAND RAW R/W support: ${NAND_RAW}"
+	info "Default IP: ${IPADDR}, UBOOT:ABORT (net_abort): ${NET_ABORT}"
 	info "COPY BL2: ${COPY_BL2}"
 	info "FIP Compression: ${FIP_COMPRESS}"
 }
@@ -459,9 +464,23 @@ build_uboot() {
 		info "Build u-boot with failsafe UBI management support!"
 		echo "CONFIG_WEBUI_FAILSAFE_UBI=y" >> "${UBOOT_DIR}/.config"
 	fi
+	if [ -n "${IPADDR}" ]; then
+		info "Build u-boot with default IP: ${IPADDR}"
+		sed -i '/^CONFIG_USE_IPADDR=/d;/^# CONFIG_USE_IPADDR is not set$/d;/^CONFIG_IPADDR=/d' "${UBOOT_DIR}/.config"
+		echo "CONFIG_USE_IPADDR=y" >> "${UBOOT_DIR}/.config"
+		echo "CONFIG_IPADDR=\"${IPADDR}\"" >> "${UBOOT_DIR}/.config"
+	fi
+	if [ "${NET_ABORT}" = "1" ]; then
+		info "Build u-boot with UBOOT:ABORT (net_abort) support!"
+		echo "CONFIG_MTK_NET_ABORT=y" >> "${UBOOT_DIR}/.config"
+	else
+		echo "# CONFIG_MTK_NET_ABORT is not set" >> "${UBOOT_DIR}/.config"
+	fi
 	if [ "${TELNETD}" = "1" ]; then
 		info "Build u-boot with telnetd support!"
 		echo "CONFIG_MTK_TELNETD=y" >> "${UBOOT_DIR}/.config"
+	else
+		echo "# CONFIG_MTK_TELNETD is not set" >> "${UBOOT_DIR}/.config"
 	fi
 	if [ "${NAND_RAW}" = "1" ]; then
 		info "Build u-boot with NAND raw OOB backup support!"

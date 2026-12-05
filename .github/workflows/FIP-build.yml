@@ -446,6 +446,9 @@ jobs:
         esac
         config_apply "CONFIG_SIMG" "$([ "$CONFIG_SIMG" = "true" ] && echo y || echo n)"
         config_apply "CONFIG_COMPRESS_FIP" "$([ "$CONFIG_COMPRESS_FIP" = "true" ] && echo y || echo n)"
+        config_apply "CONFIG_TELNETD" "y"
+        config_apply "CONFIG_NET_ABORT" "y"
+        config_apply "CONFIG_IPADDR" "\"192.168.1.1\""
         config_apply "CONFIG_SILENT" "y"
         config_apply "CONFIG_BUILD_LOG" "$([ "$CONFIG_BUILD_LOG" = "true" ] && echo y || echo n)"
 

@@ -136,6 +136,18 @@ config TELNETD
 	  over the network.
 	  Useful for debugging, but do not enable it on untrusted networks.
 
+config NET_ABORT
+	bool "Enable network boot abort (UBOOT:ABORT / BREED:ABORT)"
+	default y
+	help
+	  Enable UDP network boot abort listening on port 37541 during startup.
+
+config IPADDR
+	string "Default U-Boot IP address"
+	default "192.168.1.1"
+	help
+	  Default U-Boot IP address applied to every target build.
+
 config NAND_RAW
 	bool "Enable NAND raw/OOB backup and flash (DANGEROUS)"
 	default n

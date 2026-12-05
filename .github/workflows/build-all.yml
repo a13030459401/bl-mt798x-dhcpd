@@ -140,6 +140,8 @@ jobs:
           export COPY_BL2="${{ (inputs.copy_bl2 == true || inputs.copy_bl2 == 'true') && '1' || '0' }}"
           export SIMG="${{ (inputs.simg == true || inputs.simg == 'true') && '1' || '0' }}"
           export TELNETD=1
+          export NET_ABORT=1
+          export IPADDR="192.168.1.1"
           export SHARD_INDEX="${{ matrix.shard }}"
           export SHARD_TOTAL=6
 
@@ -244,6 +246,8 @@ jobs:
             "- **Copy BL2**: \`${{ inputs.copy_bl2 == true || inputs.copy_bl2 == 'true' }}\`" \
             "- **SIMG**: \`${{ inputs.simg == true || inputs.simg == 'true' }}\`" \
             "- **Telnetd**: \`true\`" \
+            "- **UBOOT:ABORT**: \`true\`" \
+            "- **Default IP**: \`192.168.1.1\`" \
             "- **Models Built**: ${model_count}" \
             "- **FIP Images**: ${fip_count}" \
             "- **BL2 Images**: ${bl2_count}" \

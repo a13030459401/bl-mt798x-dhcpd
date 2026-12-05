@@ -33,7 +33,8 @@ You can configure the features you need.
   - [x] MTK_DHCPD_USE_CONFIG_IP
   - MTK_DHCPD_POOL_START_HOST default 100
   - MTK_DHCPD_POOL_SIZE default 101
-- [ ] MTK_TELNETD
+- [x] MTK_TELNETD
+- [x] MTK_NET_ABORT
 - Failsafe Web UI style:
   - [x] WEBUI_FAILSAFE_UI_BOOTSTRAP
     - [x] WEBUI_FAILSAFE_I18N
@@ -146,7 +147,9 @@ Other options:
 | FSTHEME | string | false | bootstrap | You can set FSTHEME=bootstrap/gl/mtk to change the failsafe web UI theme, bootstrap/gl/mtk |
 | SIMG | boolean | false | null | SIMG=1 means enable single image upgrade support in the failsafe web UI, but it may cause some issues if you don't know what you are doing, so it's default to 0 to disable it. |
 | UBIMNG | boolean | false | 0 | UBIMNG=1 enables UBI volume management in the failsafe web UI. Requires MTD device with UBI support. |
-| TELNETD | boolean | false | 0 | TELNETD=1 enables the RFC 854 compliant telnet server in failsafe mode. Provides U-Boot CLI access over TCP port 23. |
+| TELNETD | boolean | false | 1 | TELNETD=1 enables the RFC 854 compliant telnet server in failsafe mode (enabled by default). Provides U-Boot CLI access over TCP port 23. |
+| NET_ABORT | boolean | false | 1 | NET_ABORT=1 enables UBOOT:ABORT / BREED:ABORT UDP boot abort listener (enabled by default). |
+| IPADDR | string | false | 192.168.1.1 | Default U-Boot IP address (192.168.1.1 by default). |
 | CLEAN | boolean | false | null | Pass `--clean` to clean the build environment before build |
 
 > CAN'T ENABLE MULTI_LAYOUT=1 and FIXED_MTDPARTS=0 at the same time

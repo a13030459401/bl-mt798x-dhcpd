@@ -119,7 +119,13 @@ ifeq ($(origin UBIMNG), undefined)
   UBIMNG := $(if $(filter y,$(call config_bool,CONFIG_UBIMNG,n)),1,0)
 endif
 ifeq ($(origin TELNETD), undefined)
-  TELNETD := $(if $(filter y,$(call config_bool,CONFIG_TELNETD,n)),1,0)
+  TELNETD := $(if $(filter y,$(call config_bool,CONFIG_TELNETD,y)),1,0)
+endif
+ifeq ($(origin NET_ABORT), undefined)
+  NET_ABORT := $(if $(filter y,$(call config_bool,CONFIG_NET_ABORT,y)),1,0)
+endif
+ifeq ($(origin IPADDR), undefined)
+  IPADDR := $(if $(strip $(CONFIG_IPADDR)),$(call strip_quotes,$(CONFIG_IPADDR)),192.168.1.1)
 endif
 ifeq ($(origin NAND_RAW), undefined)
   NAND_RAW := $(if $(filter y,$(call config_bool,CONFIG_NAND_RAW,n)),1,0)
@@ -235,12 +241,12 @@ build:
 			env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS \
 			BOARD="$$board" VERSION="$(VERSION)" VARIANT="$(VARIANT)" FSTHEME="$(FSTHEME)" \
 			MULTI_LAYOUT="$(MULTI_LAYOUT)" FIXED_MTDPARTS="$(FIXED_MTDPARTS)" SIMG="$(SIMG)" \
-			UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh 2>&1 | tee "$$log_file"; \
+			UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NET_ABORT="$(NET_ABORT)" IPADDR="$(IPADDR)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh 2>&1 | tee "$$log_file"; \
 		else \
 			env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS \
 			BOARD="$$board" VERSION="$(VERSION)" VARIANT="$(VARIANT)" FSTHEME="$(FSTHEME)" \
 			MULTI_LAYOUT="$(MULTI_LAYOUT)" FIXED_MTDPARTS="$(FIXED_MTDPARTS)" SIMG="$(SIMG)" \
-			UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh; \
+			UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NET_ABORT="$(NET_ABORT)" IPADDR="$(IPADDR)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh; \
 		fi; \
 	}; \
 	success_count=0; \
@@ -369,12 +375,12 @@ all:
 		env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS \
 		BOARD="$$board" SOC="$$soc" VERSION="$(VERSION)" VARIANT="$(VARIANT)" FSTHEME="$(FSTHEME)" \
 		MULTI_LAYOUT="$(MULTI_LAYOUT)" FIXED_MTDPARTS="$(FIXED_MTDPARTS)" SIMG="$(SIMG)" \
-		UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh 2>&1 | tee "$$log_file"; \
+		UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NET_ABORT="$(NET_ABORT)" IPADDR="$(IPADDR)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh 2>&1 | tee "$$log_file"; \
 	else \
 		env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS \
 		BOARD="$$board" SOC="$$soc" VERSION="$(VERSION)" VARIANT="$(VARIANT)" FSTHEME="$(FSTHEME)" \
 		MULTI_LAYOUT="$(MULTI_LAYOUT)" FIXED_MTDPARTS="$(FIXED_MTDPARTS)" SIMG="$(SIMG)" \
-		UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh; \
+		UBIMNG="$(UBIMNG)" TELNETD="$(TELNETD)" NET_ABORT="$(NET_ABORT)" IPADDR="$(IPADDR)" NAND_RAW="$(NAND_RAW)" COPY_BL2="$(COPY_BL2)" FIP_COMPRESS="$(FIP_COMPRESS)" SILENT="$(SILENT)" ./build.sh; \
 		fi; \
 	}; \
 	mapfile -t board_cfgs < <(collect_board_configs); \

@@ -20,6 +20,8 @@
 #   FIP_COMPRESS        0 | 1                                 (default: 1)
 #   COPY_BL2            0 | 1                                 (default: 1)
 #   TELNETD             0 | 1                                 (default: 1)
+#   NET_ABORT           0 | 1                                 (default: 1)
+#   IPADDR              Default U-Boot IP address             (default: 192.168.1.1)
 #   SIMG                0 | 1                                 (default: 0)
 #   UBIMNG              0 | 1                                 (default: 0)
 #   NAND_RAW            0 | 1                                 (default: 0)
@@ -44,6 +46,8 @@ FIXED_MTDPARTS="${FIXED_MTDPARTS:-1}"
 FIP_COMPRESS="${FIP_COMPRESS:-1}"
 COPY_BL2="${COPY_BL2:-1}"
 TELNETD="${TELNETD:-1}"
+NET_ABORT="${NET_ABORT:-1}"
+IPADDR="${IPADDR:-192.168.1.1}"
 SIMG="${SIMG:-0}"
 UBIMNG="${UBIMNG:-0}"
 NAND_RAW="${NAND_RAW:-0}"
@@ -243,7 +247,7 @@ echo "  MT798x Batch Build (Shard ${SHARD_INDEX}/${SHARD_TOTAL})"
 echo "  Total targets: ${TOTAL_JOBS} | Shard targets: ${#SHARD_JOBS[@]}"
 echo "  VERSION=${VERSION} VARIANT=${VARIANT} SOC_FILTER=${SOC_FILTER} MODEL=${MODEL}"
 echo "  FSTHEME=${FSTHEME} MULTI_LAYOUT=${MULTI_LAYOUT} FIXED_MTDPARTS=${FIXED_MTDPARTS}"
-echo "  FIP_COMPRESS=${FIP_COMPRESS} COPY_BL2=${COPY_BL2} TELNETD=${TELNETD} SIMG=${SIMG}"
+echo "  FIP_COMPRESS=${FIP_COMPRESS} COPY_BL2=${COPY_BL2} TELNETD=${TELNETD} NET_ABORT=${NET_ABORT} IPADDR=${IPADDR} SIMG=${SIMG}"
 echo "==========================================================================="
 
 if [ "${#SHARD_JOBS[@]}" -eq 0 ]; then
@@ -292,7 +296,7 @@ for job in "${SHARD_JOBS[@]}"; do
 	if env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS \
 		SOC="${soc}" BOARD="${board}" VERSION="${ver}" VARIANT="${var}" \
 		FSTHEME="${FSTHEME}" MULTI_LAYOUT="${eff_multi}" FIXED_MTDPARTS="${eff_fixed}" \
-		SIMG="${SIMG}" UBIMNG="${UBIMNG}" TELNETD="${TELNETD}" NAND_RAW="${NAND_RAW}" \
+		SIMG="${SIMG}" UBIMNG="${UBIMNG}" TELNETD="${TELNETD}" NET_ABORT="${NET_ABORT}" IPADDR="${IPADDR}" NAND_RAW="${NAND_RAW}" \
 		COPY_BL2="${COPY_BL2}" FIP_COMPRESS="${FIP_COMPRESS}" SILENT="Y" \
 		./build.sh > "${log_file}" 2>&1; then
 		rc=0

@@ -155,6 +155,7 @@ config GATEWAYIP
 
 config USE_IPADDR
 	bool "Set a default 'ipaddr' value in the environment"
+	default y if ARCH_MEDIATEK
 	help
 	  Define a default value for the IP address to use for the default
 	  Ethernet interface, in case this is not determined through e.g.
@@ -163,9 +164,11 @@ config USE_IPADDR
 config IPADDR
 	string "Value of the default 'ipaddr' value in the environment"
 	depends on USE_IPADDR
+	default "192.168.1.1" if ARCH_MEDIATEK
 
 config USE_NETMASK
 	bool "Set a default 'netmask' value in the environment"
+	default y if ARCH_MEDIATEK
 	help
 	  Defines a default value for the subnet mask (or routing prefix) which
 	  is used to determine if an IP address belongs to the local subnet or
@@ -174,6 +177,7 @@ config USE_NETMASK
 config NETMASK
 	string "Value of the default 'netmask' value in the environment"
 	depends on USE_NETMASK
+	default "255.255.255.0" if ARCH_MEDIATEK
 
 config USE_ROOTPATH
 	bool "Set a default 'rootpath' value in the environment"
@@ -244,7 +248,7 @@ config MTK_HTTPD
 
 config MTK_TELNETD
 	bool "Minimal telnet server for MediaTek web failsafe"
-	default n
+	default y
 	depends on MTK_TCP
 	select CONSOLE_RECORD
 	help
