@@ -43,7 +43,7 @@ Generated: 2026-07-08 20:22:39
 | `mt7981_sn_r1-longlife_defconfig` | sn_r1-longlife | DDR4 | EMMC |
 | `mt7981_sn_r1_defconfig` | sn_r1 | DDR4 | EMMC |
 | `mt7981_teralink_tl3020_defconfig` | teralink_tl3020 | BGA_DDR3 | SPIM_NAND |
-| `mt7981_tplink_wma301v2_defconfig` | tplink_wma301v2 | BGA_DDR3 | SPIM_NAND |
+| `mt7981_tplink_wma301v20_defconfig` | tplink_wma301v20 | BGA_DDR3 | SPIM_NAND |
 | `mt7981_xiaomi_ax3000t-an8855_defconfig` | xiaomi_ax3000t-an8855 | BGA_DDR3 | SPIM_NAND |
 | `mt7981_xiaomi_ax3000t_defconfig` | xiaomi_ax3000t | BGA_DDR3 | SPIM_NAND |
 | `mt7981_xiaomi_wr30u_defconfig` | xiaomi_wr30u | BGA_DDR3 | SPIM_NAND |

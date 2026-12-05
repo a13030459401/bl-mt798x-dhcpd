@@ -69,9 +69,9 @@ This document lists mt798* device-tree files that define `gpio-keys` nodes, with
 |  |  | mesh | 0 | LOW |
 | `mt7981-teralink-tl3020.dts` | teralink-tl3020 | wps | 0 | LOW |
 |  |  | reset | 1 | LOW |
-| `mt7981-tplink-wma301v2-1.dts` | tplink-wma301v2-1 | reset | 1 | LOW |
+| `mt7981-tplink-wma301v21.dts` | tplink-wma301v21 | reset | 1 | LOW |
 |  |  | mesh | 0 | LOW |
-| `mt7981-tplink-wma301v2.dts` | tplink-wma301v2 | reset | 1 | LOW |
+| `mt7981-tplink-wma301v20.dts` | tplink-wma301v20 | reset | 1 | LOW |
 |  |  | mesh | 0 | LOW |
 | `mt7981-xiaomi-ax3000t.dts` | xiaomi-ax3000t | reset | 1 | LOW |
 |  |  | mesh | 0 | LOW |

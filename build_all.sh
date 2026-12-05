@@ -172,6 +172,22 @@ discover_targets() {
 	find -L "${UBOOT_CFG_DIR}" -maxdepth 1 -type f -name '*_defconfig' ! -name '*_multi_layout_defconfig' -printf '%f\n' \
 		| sed 's/_defconfig$//' | sort -u > "${uboot_list}"
 
+	model_matches() {
+		local m_entry="$1"
+		local m_board="$2"
+		[ "${MODEL}" = "all" ] && return 0
+		local item
+		local IFS=','
+		for item in ${MODEL}; do
+			item="$(echo "${item}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+			[ -n "${item}" ] || continue
+			if [ "${m_entry}" = "${item}" ] || [ "${m_board}" = "${item}" ]; then
+				return 0
+			fi
+		done
+		return 1
+	}
+
 	local entry soc board
 	while IFS= read -r entry; do
 		[ -z "${entry}" ] && continue
@@ -180,7 +196,7 @@ discover_targets() {
 		if [ "${SOC_FILTER}" != "all" ] && [ "${soc}" != "${SOC_FILTER}" ]; then
 			continue
 		fi
-		if [ "${MODEL}" != "all" ] && [ "${entry}" != "${MODEL}" ] && [ "${board}" != "${MODEL}" ]; then
+		if ! model_matches "${entry}" "${board}"; then
 			continue
 		fi
 		printf '%s|%s|%s|%s\n' "${ver}" "${var}" "${soc}" "${board}"
