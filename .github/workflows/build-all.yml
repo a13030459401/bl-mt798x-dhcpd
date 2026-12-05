@@ -1,0 +1,269 @@
+name: Build All Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'ATF/U-Boot firmware version (SP2 / 2025 / SP1 / all)'
+        required: true
+        default: 'SP2'
+        type: choice
+        options:
+          - SP2
+          - '2025'
+          - SP1
+          - all
+      variant:
+        description: 'Flash layout variant'
+        required: false
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - ubootmod
+          - nonmbm
+          - openwrt
+          - all
+      soc_filter:
+        description: 'SoC filter (all = compile every model)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - mt7981
+          - mt7986
+          - mt7987
+          - mt7988
+      model:
+        description: 'Board name or "all" to compile all models'
+        required: false
+        default: 'all'
+        type: string
+      fstheme:
+        description: 'Failsafe WebUI theme'
+        required: false
+        default: 'bootstrap'
+        type: choice
+        options:
+          - bootstrap
+          - gl
+          - mtk
+      extra_option:
+        description: 'MTD layout option'
+        required: false
+        default: 'multi_layout'
+        type: choice
+        options:
+          - multi_layout
+          - single_layout
+          - dis_fixed_mtdparts
+      compress_fip:
+        description: 'Enable FIP XZ compression'
+        required: false
+        default: true
+        type: boolean
+      copy_bl2:
+        description: 'Include BL2 preloader images'
+        required: false
+        default: true
+        type: boolean
+      simg:
+        description: 'Enable SIMG single-image support'
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: 'Publish compiled firmware to GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: Build Shard ${{ matrix.shard }}/6
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(cat depends/ubuntu-24.04)
+          if ! command -v npm >/dev/null 2>&1; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs npm
+          fi
+
+      - name: Compile shard models
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_OPTION="${{ inputs.extra_option || 'multi_layout' }}"
+          case "$EXTRA_OPTION" in
+            multi_layout)
+              export MULTI_LAYOUT=1
+              export FIXED_MTDPARTS=1
+              ;;
+            dis_fixed_mtdparts)
+              export MULTI_LAYOUT=0
+              export FIXED_MTDPARTS=0
+              ;;
+            *)
+              export MULTI_LAYOUT=0
+              export FIXED_MTDPARTS=1
+              ;;
+          esac
+
+          export VERSION="${{ inputs.version || 'SP2' }}"
+          export VARIANT="${{ inputs.variant || 'default' }}"
+          export SOC_FILTER="${{ inputs.soc_filter || 'all' }}"
+          export MODEL="${{ inputs.model || 'all' }}"
+          export FSTHEME="${{ inputs.fstheme || 'bootstrap' }}"
+          export FIP_COMPRESS="${{ (inputs.compress_fip == true || inputs.compress_fip == 'true') && '1' || '0' }}"
+          export COPY_BL2="${{ (inputs.copy_bl2 == true || inputs.copy_bl2 == 'true') && '1' || '0' }}"
+          export SIMG="${{ (inputs.simg == true || inputs.simg == 'true') && '1' || '0' }}"
+          export TELNETD=1
+          export SHARD_INDEX="${{ matrix.shard }}"
+          export SHARD_TOTAL=6
+
+          chmod +x ./build.sh ./build_all.sh
+          ./build_all.sh
+
+      - name: Stage shard artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p shard_out
+          shopt -s nullglob
+          for f in output/*; do
+            cp -f "$f" shard_out/
+          done
+          if [ -f "model_list_shard_${{ matrix.shard }}.txt" ]; then
+            cp -f "model_list_shard_${{ matrix.shard }}.txt" shard_out/
+          fi
+          if compgen -G "logs/*.log" > /dev/null; then
+            tar -czf "shard_out/build-logs-shard-${{ matrix.shard }}.tar.gz" logs/*.log
+          fi
+          ls -lh shard_out/ || true
+
+      - name: Upload shard artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard_out/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  release:
+    name: Package & Publish All Models
+    needs: build
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download all shard artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          path: merged_upload
+          merge-multiple: true
+
+      - name: Organize outputs, checksums, and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p merged_upload
+          fip_count=$(find merged_upload -maxdepth 1 -type f -name 'fip-*.bin' | wc -l)
+          if [ "$fip_count" -eq 0 ]; then
+            echo "Error: no FIP binaries produced across shards." >&2
+            exit 1
+          fi
+
+          if compgen -G "merged_upload/model_list_shard_*.txt" > /dev/null; then
+            cat merged_upload/model_list_shard_*.txt | sort -u > merged_upload/model_list.txt
+            rm -f merged_upload/model_list_shard_*.txt
+          else
+            : > merged_upload/model_list.txt
+          fi
+
+          if compgen -G "merged_upload/build-logs-shard-*.tar.gz" > /dev/null; then
+            mkdir -p /tmp/all_logs
+            for tgz in merged_upload/build-logs-shard-*.tar.gz; do
+              tar -xzf "$tgz" -C /tmp/all_logs --strip-components=1
+            done
+            tar -czf merged_upload/build-logs.tar.gz -C /tmp/all_logs .
+            rm -rf /tmp/all_logs merged_upload/build-logs-shard-*.tar.gz
+          fi
+
+          (
+            cd merged_upload
+            md5sum *.bin *.img 2>/dev/null | sort -k2 > MD5SUMS.txt || true
+            sha256sum *.bin *.img 2>/dev/null | sort -k2 > SHA256SUMS.txt || true
+          )
+
+          bl2_count=$(find merged_upload -maxdepth 1 -type f -name 'bl2-*.img' | wc -l)
+          model_count=$(wc -l < merged_upload/model_list.txt)
+          BUILD_DATE=$(TZ=Asia/Shanghai date +"%Y.%m.%d-%H%M")
+          VER_TAG="${{ inputs.version || 'SP2' }}"
+          VAR_TAG="${{ inputs.variant || 'default' }}"
+          SOC_TAG="${{ inputs.soc_filter || 'all' }}"
+          RELEASE_TAG="${BUILD_DATE}-${VER_TAG}-${VAR_TAG}-${SOC_TAG}"
+
+          echo "BUILD_DATE=${BUILD_DATE}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+
+          printf '%s\n' \
+            "### MT798x ATF + U-Boot Batch Build" \
+            "" \
+            "- **Commit**: \`${{ github.sha }}\`" \
+            "- **Version**: \`${VER_TAG}\`" \
+            "- **Variant**: \`${VAR_TAG}\`" \
+            "- **SoC Scope**: \`${SOC_TAG}\`" \
+            "- **Model Filter**: \`${{ inputs.model || 'all' }}\`" \
+            "- **Failsafe Theme**: \`${{ inputs.fstheme || 'bootstrap' }}\`" \
+            "- **MTD Option**: \`${{ inputs.extra_option || 'multi_layout' }}\`" \
+            "- **FIP Compression (XZ)**: \`${{ inputs.compress_fip == true || inputs.compress_fip == 'true' }}\`" \
+            "- **Copy BL2**: \`${{ inputs.copy_bl2 == true || inputs.copy_bl2 == 'true' }}\`" \
+            "- **SIMG**: \`${{ inputs.simg == true || inputs.simg == 'true' }}\`" \
+            "- **Telnetd**: \`true\`" \
+            "- **Models Built**: ${model_count}" \
+            "- **FIP Images**: ${fip_count}" \
+            "- **BL2 Images**: ${bl2_count}" \
+            "- **Build Time (CST)**: ${BUILD_DATE}" > release_notes.md
+
+          cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined firmware artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mt798x-uboot-${{ env.RELEASE_TAG }}
+          path: merged_upload/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release == true || inputs.publish_release == 'true' }}
+        uses: softprops/action-gh-release@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MT798x U-Boot (${{ env.RELEASE_TAG }})
+          body_path: release_notes.md
+          files: merged_upload/*

@@ -80,7 +80,7 @@ on:
       REPO_URL:
         description: 'Source repository'
         required: true
-        default: 'https://github.com/Yuzhii0718/bl-mt798x-dhcpd'
+        default: 'https://github.com/a13030459401/bl-mt798x-dhcpd'
         type: string
       REPO_BRANCH:
         description: 'Repository branch'
@@ -129,7 +129,7 @@ jobs:
     strategy:
           matrix:
             os:
-              - ubuntu-22.04
+              - ubuntu-24.04
 
     permissions:
       contents: write
@@ -237,6 +237,8 @@ jobs:
         sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc
 
     - name: Checkout source
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         set -euo pipefail
         sudo mkdir -p /workdir
@@ -244,18 +246,23 @@ jobs:
         cd /workdir
         df -hT $PWD
 
-        REPO_URL_IN="$REPO_URL"
+        REPO_URL_IN="${REPO_URL:-https://github.com/a13030459401/bl-mt798x-dhcpd}"
         REPO_BRANCH_IN="$REPO_BRANCH_INPUT"
 
-        # Auto-detect branch logic: if REPO_BRANCH=auto, use master
+        # Auto-detect branch logic: if REPO_BRANCH=auto, use current ref or master
         if [ -n "$REPO_BRANCH_IN" ] && [ "$REPO_BRANCH_IN" != "auto" ]; then
           REPO_REF="$REPO_BRANCH_IN"
         else
-          REPO_REF="master"
+          REPO_REF="${GITHUB_REF_NAME:-master}"
         fi
 
         echo "Using source: $REPO_URL_IN (ref: $REPO_REF)"
-        git clone --depth 1 --branch "$REPO_REF" "$REPO_URL_IN" bl-mt798x-dhcpd
+        if [[ "$REPO_URL_IN" == "https://github.com/${GITHUB_REPOSITORY}"* ]] && [ -n "${GITHUB_TOKEN:-}" ]; then
+          AUTH_B64=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_B64" clone --depth 1 --branch "$REPO_REF" "$REPO_URL_IN" bl-mt798x-dhcpd
+        else
+          git clone --depth 1 --branch "$REPO_REF" "$REPO_URL_IN" bl-mt798x-dhcpd
+        fi
 
         SOURCE_SHA="$(git -C bl-mt798x-dhcpd rev-parse HEAD)"
         echo "REPO_BRANCH=$REPO_REF" >> "$GITHUB_ENV"
@@ -268,6 +275,7 @@ jobs:
       run: |
         sudo -E apt-get -qq update
         sudo -E apt-get -qq install $(cat $GITHUB_WORKSPACE/bl-mt798x-dhcpd/depends/${{ matrix.os }})
+        if ! command -v npm >/dev/null 2>&1; then sudo -E apt-get -qq install nodejs npm; fi
         sudo -E apt-get -qq install rename tar
         sudo timedatectl set-timezone "$TZ"
         sudo mkdir -p /workdir
@@ -706,7 +714,7 @@ jobs:
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload artifacts to Actions
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v7
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
         name: ${{ env.FILE_DATE }}-${{ env.UPLOAD_TAG_NAME }}

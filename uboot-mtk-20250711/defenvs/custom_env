@@ -2,3 +2,5 @@
 # Add key=value pairs below.
 # Example:
 # myvar=myvalue
+ipaddr=192.168.1.1
+serverip=192.168.1.2

@@ -74,13 +74,13 @@ function getversion() {
         url: '/version',
         done: function (version) {
             if (!versionElem) return;
-            versionElem.innerHTML = version + ' 💡Yuzhii';
+            versionElem.innerHTML = version + '';
         }
     })
     if (versionElem) {
         var projectInfo = document.createElement("div");
         projectInfo.id = "project-info";
-        projectInfo.innerHTML = 'You can find more infomation about this project: <a href="https://github.com/Yuzhii0718/bl-mt798x-dhcpd" target="_blank">Github</a>';
+        projectInfo.innerHTML = '';
         versionElem.parentNode.insertBefore(projectInfo, versionElem.nextSibling);
     }
 }

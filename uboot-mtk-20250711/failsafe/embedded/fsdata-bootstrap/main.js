@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (C) 2026 Yuzhii0718
+ * Copyright (C) 2026
  *
  * All rights reserved.
  *
@@ -9,11 +9,11 @@
  */
 
 // Project/author constants (centralized for reuse)
-const AUTHOR_HANDLE = "Yuzhii0718";
-const AUTHOR_DISPLAY = "💡Yuzhii";
+const AUTHOR_HANDLE = "";
+const AUTHOR_DISPLAY = "";
 const UBOOT_VERSION = 'UBOOT-MTK-20250711';
-const GITHUB_USER_URL = "https://github.com/Yuzhii0718/";
-const PROJECT_REPO_URL = "https://github.com/Yuzhii0718/bl-mt798x-dhcpd";
+const GITHUB_USER_URL = "";
+const PROJECT_REPO_URL = "";
 
 // Single global state container (defined eagerly so early helpers can read it).
 var APP_STATE = {
@@ -571,7 +571,7 @@ function ensureBranding() {
     if (versionNode.querySelector?.("#project-info")) return;
     const projectInfo = document.createElement("div");
     projectInfo.id = "project-info";
-    projectInfo.innerHTML = `You can find more infomation about this project: <a href="${PROJECT_REPO_URL}" target="_blank" rel="noopener">Github</a>`;
+    projectInfo.innerHTML = ``;
     versionNode.appendChild(projectInfo);
 }
 
@@ -642,7 +642,8 @@ function ensureSidebar() {
         '<line x1="12" y1="17" x2="12.01" y2="17"></line>' +
         '</svg>';
     helpButton.addEventListener("click", openHelpModal);
-    brandContainer.appendChild(helpButton);
+    helpButton.style.display = "none";
+    //brandContainer.appendChild(helpButton);
 
     sidebar.appendChild(brandContainer);
 
@@ -849,7 +850,7 @@ function ensureHelpModal() {
     projectLink.href = PROJECT_REPO_URL;
     projectLink.target = "_blank";
     projectLink.rel = "noopener";
-    projectLink.textContent = "Yuzhii0718/bl-mt798x-dhcpd";
+    projectLink.textContent = "";
     projectDd.appendChild(projectLink);
     info.appendChild(projectDd);
 
@@ -994,7 +995,7 @@ function appInit(pageName) {
     pageName === "ubi" && typeof ubiInit === "function" && ubiInit();
     pageName === "fail" && typeof failInit === "function" && failInit();
 
-    console.log('\n%c Yuzhii0718 ' + UBOOT_VERSION + ' %c ' + GITHUB_USER_URL + ' ', 'color: #fadfa3; background: #030307; padding:5px 0;', 'background: #fadfa3; padding:5px 0;');
+    console.log('\n%c ' + UBOOT_VERSION + ' %c ' +  ' ', 'color: #fadfa3; background: #030307; padding:5px 0;', 'background: #fadfa3; padding:5px 0;');
 }
 
 /**

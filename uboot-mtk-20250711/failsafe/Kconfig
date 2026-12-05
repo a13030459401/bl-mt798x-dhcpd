@@ -9,7 +9,7 @@ menuconfig WEBUI_FAILSAFE
 	select MTK_DHCPD
 	select MTK_DNSD
 	select MTK_NET_ABORT
-	default n
+	default y
 	help
 	  Enable Web based failsafe UI
 

@@ -14,20 +14,21 @@
 #endif
 #include <linux/mtd/spinand.h>
 
-#define SPINAND_MFR_GIGADEVICE			0xC8
+#define SPINAND_MFR_GIGADEVICE 0xC8
+#define GD5F1GM7_CFG_BPL       BIT(3)
 
-#define GD5FXGQ4XA_STATUS_ECC_1_7_BITFLIPS	(1 << 4)
-#define GD5FXGQ4XA_STATUS_ECC_8_BITFLIPS	(3 << 4)
+#define GD5FXGQ4XA_STATUS_ECC_1_7_BITFLIPS  (1 << 4)
+#define GD5FXGQ4XA_STATUS_ECC_8_BITFLIPS    (3 << 4)
 
-#define GD5FXGQ5XE_STATUS_ECC_1_4_BITFLIPS	(1 << 4)
-#define GD5FXGQ5XE_STATUS_ECC_4_BITFLIPS	(3 << 4)
+#define GD5FXGQ5XE_STATUS_ECC_1_4_BITFLIPS  (1 << 4)
+#define GD5FXGQ5XE_STATUS_ECC_4_BITFLIPS    (3 << 4)
 
-#define GD5FXGQXXEXXG_REG_STATUS2		0xf0
+#define GD5FXGQXXEXXG_REG_STATUS2           0xf0
 
-#define GD5FXGQ4UXFXXG_STATUS_ECC_MASK		(7 << 4)
-#define GD5FXGQ4UXFXXG_STATUS_ECC_NO_BITFLIPS	(0 << 4)
-#define GD5FXGQ4UXFXXG_STATUS_ECC_1_3_BITFLIPS	(1 << 4)
-#define GD5FXGQ4UXFXXG_STATUS_ECC_UNCOR_ERROR	(7 << 4)
+#define GD5FXGQ4UXFXXG_STATUS_ECC_MASK        (7 << 4)
+#define GD5FXGQ4UXFXXG_STATUS_ECC_NO_BITFLIPS (0 << 4)
+#define GD5FXGQ4UXFXXG_STATUS_ECC_1_3_BITFLIPS (1 << 4)
+#define GD5FXGQ4UXFXXG_STATUS_ECC_UNCOR_ERROR (7 << 4)
 
 static SPINAND_OP_VARIANTS(read_cache_variants,
 		SPINAND_PAGE_READ_FROM_CACHE_QUADIO_OP(0, 1, NULL, 0),
@@ -663,15 +664,94 @@ static const struct spinand_info gigadevice_spinand_table[] = {
 			SPINAND_HAS_QE_BIT,
 			SPINAND_ECCINFO(&gd5fxgq4xc_oob_256_ops,
 					gd5fxgq4xa_ecc_get_status)),
+	/* GD5F1GQ5RExxG: 1G-bit, 2-byte ID variant */
+	SPINAND_INFO("GD5F1GQ5RExxG",
+			SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x41, 0xc8),
+			NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
+			NAND_ECCREQ(4, 512),
+			SPINAND_INFO_OP_VARIANTS(&read_cache_variants_1gq5,
+						&write_cache_variants,
+						&update_cache_variants),
+			SPINAND_HAS_QE_BIT,
+			SPINAND_ECCINFO(&gd5fxgqx_variant2_ooblayout,
+					gd5fxgq5xexxg_ecc_get_status)),
 };
 
+static int gigadevice_spinand_init(struct spinand_device *spinand)
+{
+	u8 protect;
+	u8 feature;
+	int ret;
+
+
+	/*
+	 * GD5F1GM7U: ID 0x91
+	 * Do not apply this workaround to GD5F1GM9U (0x91, 0x01).
+	 */
+	if (spinand->id.data[1] != 0x91)
+		return 0;
+
+	{
+		struct spi_mem_op op =
+			SPINAND_GET_FEATURE_OP(REG_CFG, &feature);
+
+		ret = spi_mem_exec_op(spinand->slave, &op);
+		if (ret)
+			return ret;
+	}
+
+	if (feature & GD5F1GM7_CFG_BPL) {
+		printf("GD5F1GM7: BPL set, B0h=0x%02x; power-cycle required\n",
+		       feature);
+		return -EACCES;
+	}
+
+	{
+		struct spi_mem_op op = SPINAND_WR_EN_DIS_OP(true);
+
+		ret = spi_mem_exec_op(spinand->slave, &op);
+		if (ret)
+			return ret;
+	}
+
+	protect = 0;
+	{
+		struct spi_mem_op op =
+			SPINAND_SET_FEATURE_OP(REG_BLOCK_LOCK, &protect);
+
+		ret = spi_mem_exec_op(spinand->slave, &op);
+		if (ret)
+			return ret;
+	}
+
+	{
+		struct spi_mem_op op =
+			SPINAND_GET_FEATURE_OP(REG_BLOCK_LOCK, &protect);
+
+		ret = spi_mem_exec_op(spinand->slave, &op);
+		if (ret)
+			return ret;
+	}
+
+	if (protect) {
+		printf("GD5F1GM7: unlock failed, A0h=0x%02x\n", protect);
+		return -EACCES;
+	}
+
+	printf("GD5F1GM7: unlocked, B0h=0x%02x A0h=0x%02x\n",
+	       feature, protect);
+
+	return 0;
+}
+
 static const struct spinand_manufacturer_ops gigadevice_spinand_manuf_ops = {
+    .init = gigadevice_spinand_init,
 };
 
 const struct spinand_manufacturer gigadevice_spinand_manufacturer = {
-	.id = SPINAND_MFR_GIGADEVICE,
-	.name = "GigaDevice",
-	.chips = gigadevice_spinand_table,
-	.nchips = ARRAY_SIZE(gigadevice_spinand_table),
-	.ops = &gigadevice_spinand_manuf_ops,
+    .id = SPINAND_MFR_GIGADEVICE,
+    .name = "GigaDevice",
+    .chips = gigadevice_spinand_table,
+    .nchips = ARRAY_SIZE(gigadevice_spinand_table),
+    .ops = &gigadevice_spinand_manuf_ops,
 };

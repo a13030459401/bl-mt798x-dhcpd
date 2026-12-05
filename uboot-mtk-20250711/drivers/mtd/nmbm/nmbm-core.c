@@ -2400,7 +2400,7 @@ int nmbm_attach(struct nmbm_lower_device *nld, struct nmbm_instance *ni)
 	if (ni->signature.nand_size != nld->size ||
 	    ni->signature.block_size != nld->erasesize ||
 	    ni->signature.page_size != nld->writesize ||
-	    ni->signature.spare_size != nld->oobsize) {
+	    ni->signature.spare_size > nld->oobsize) {
 		nlog_err(ni, "NMBM configuration mismatch\n");
 		return -EINVAL;
 	}

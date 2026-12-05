@@ -10,6 +10,7 @@
 #include "autoboot_helper.h"
 #include "mtd_helper.h"
 
+
 static const struct data_part_entry mtd_parts[] = {
 	{
 		.name = "ATF BL2",
@@ -199,5 +200,6 @@ void default_boot_set_defaults(void *fdt)
 
 int board_late_init(void)
 {
+	int ret;
 	return 0;
 }

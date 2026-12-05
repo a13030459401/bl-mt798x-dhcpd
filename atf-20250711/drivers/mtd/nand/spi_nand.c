@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2023,  STMicroelectronics - All Rights Reserved
+ * Copyright (c) 2019-2023, STMicroelectronics - All Rights Reserved
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -18,6 +18,14 @@
 #define SPI_NAND_MAX_ID_LEN		4U
 #define DELAY_US_400MS			400000U
 
+/* GigaDevice GD5F1GM7U feature registers */
+#define GD5F1GM7_REG_BLOCK_LOCK	0xA0U
+#define GD5F1GM7_CFG_BPL		BIT(3)
+#define GD5F1GM7_ID_U			0x91U
+
+/* SPI NAND command */
+#define SPI_NAND_OP_WRITE_ENABLE	0x06U
+
 static struct spinand_device spinand_dev;
 
 #pragma weak plat_get_spi_nand_data
@@ -31,7 +39,8 @@ static int spi_nand_reg(bool read_reg, uint8_t reg, uint8_t *val,
 {
 	struct spi_mem_op op;
 
-	zeromem(&op, sizeof(struct spi_mem_op));
+	zeromem(&op, sizeof(op));
+
 	if (read_reg) {
 		op.cmd.opcode = SPI_NAND_OP_GET_FEATURE;
 	} else {
@@ -60,6 +69,72 @@ static int spi_nand_write_reg(uint8_t reg, uint8_t val)
 	return spi_nand_reg(false, reg, &val, SPI_MEM_DATA_OUT);
 }
 
+static int spi_nand_write_enable(void)
+{
+	struct spi_mem_op op;
+
+	zeromem(&op, sizeof(op));
+
+	op.cmd.opcode = SPI_NAND_OP_WRITE_ENABLE;
+	op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
+
+	return spi_mem_exec_op(&op);
+}
+
+/*
+ * Board-specific workaround for GigaDevice GD5F1GM7U.
+ *
+ * After reset, clear the Block Lock register (A0h), then read it back
+ * to verify that all blocks are unlocked.
+ */
+static int gd5f1gm7_unlock(void)
+{
+	uint8_t cfg;
+	uint8_t protect;
+	int ret;
+
+	ret = spi_nand_read_reg(SPI_NAND_REG_CFG, &cfg);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/*
+	 * BPL (B0h[3]) is Power Lock Down Protection.
+	 * If set, the lock configuration cannot be changed until
+	 * a complete power cycle.
+	 */
+	if ((cfg & GD5F1GM7_CFG_BPL) != 0U) {
+		ERROR("GD5F1GM7: BPL set, B0h=0x%02x; power-cycle required\n",
+		      cfg);
+		return -EACCES;
+	}
+
+	ret = spi_nand_write_enable();
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = spi_nand_write_reg(GD5F1GM7_REG_BLOCK_LOCK, 0x00U);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = spi_nand_read_reg(GD5F1GM7_REG_BLOCK_LOCK, &protect);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (protect != 0U) {
+		ERROR("GD5F1GM7: unlock failed, A0h=0x%02x\n", protect);
+		return -EACCES;
+	}
+
+	VERBOSE("GD5F1GM7: unlocked, B0h=0x%02x A0h=0x%02x\n",
+	       cfg, protect);
+
+	return 0;
+}
+
 static int spi_nand_update_cfg(uint8_t mask, uint8_t val)
 {
 	int ret;
@@ -86,7 +161,7 @@ static int spi_nand_ecc_enable(bool enable)
 				   enable ? SPI_NAND_CFG_ECC_EN : 0U);
 }
 
-static int spi_nand_quad_enable(uint8_t manufacturer_id)
+static int spi_nand_quad_enable(void)
 {
 	bool enable = false;
 
@@ -115,6 +190,7 @@ static int spi_nand_wait_ready(uint8_t *status)
 		}
 
 		VERBOSE("%s Status %x\n", __func__, *status);
+
 		if ((*status & SPI_NAND_STATUS_BUSY) == 0U) {
 			return 0;
 		}
@@ -129,7 +205,8 @@ static int spi_nand_reset(void)
 	uint8_t status;
 	int ret;
 
-	zeromem(&op, sizeof(struct spi_mem_op));
+	zeromem(&op, sizeof(op));
+
 	op.cmd.opcode = SPI_NAND_OP_RESET;
 	op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
 
@@ -145,7 +222,8 @@ static int spi_nand_read_id(uint8_t *id)
 {
 	struct spi_mem_op op;
 
-	zeromem(&op, sizeof(struct spi_mem_op));
+	zeromem(&op, sizeof(op));
+
 	op.cmd.opcode = SPI_NAND_OP_READ_ID;
 	op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
 	op.data.dir = SPI_MEM_DATA_IN;
@@ -165,7 +243,8 @@ static int spi_nand_load_page(unsigned int page)
 				     spinand_dev.nand_dev->page_size;
 	uint32_t block_sh = __builtin_ctz(nbpages_per_block) + 1U;
 
-	zeromem(&op, sizeof(struct spi_mem_op));
+	zeromem(&op, sizeof(op));
+
 	op.cmd.opcode = SPI_NAND_OP_LOAD_PAGE;
 	op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
 	op.addr.val = (block_nb << block_sh) | page_nb;
@@ -185,7 +264,8 @@ static int spi_nand_read_from_cache(unsigned int page, unsigned int offset,
 
 	spinand_dev.spi_read_cache_op.addr.val = offset;
 
-	if ((spinand_dev.nand_dev->nb_planes > 1U) && ((block_nb % 2U) == 1U)) {
+	if ((spinand_dev.nand_dev->nb_planes > 1U) &&
+	    ((block_nb % 2U) == 1U)) {
 		spinand_dev.spi_read_cache_op.addr.val |= 1U << page_sh;
 	}
 
@@ -252,8 +332,8 @@ static int spi_nand_mtd_block_is_bad(unsigned int block)
 	return 0;
 }
 
-static int spi_nand_mtd_read_page(struct nand_device *nand, unsigned int page,
-				  uintptr_t buffer)
+static int spi_nand_mtd_read_page(struct nand_device *nand,
+				  unsigned int page, uintptr_t buffer)
 {
 	return spi_nand_read_page(page, 0, (uint8_t *)buffer,
 				  spinand_dev.nand_dev->page_size, true);
@@ -273,13 +353,18 @@ int spi_nand_init(unsigned long long *size, unsigned int *erase_size)
 	spinand_dev.nand_dev->mtd_read_page = spi_nand_mtd_read_page;
 	spinand_dev.nand_dev->nb_planes = 1;
 
-	spinand_dev.spi_read_cache_op.cmd.opcode = SPI_NAND_OP_READ_FROM_CACHE;
-	spinand_dev.spi_read_cache_op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
+	spinand_dev.spi_read_cache_op.cmd.opcode =
+		SPI_NAND_OP_READ_FROM_CACHE;
+	spinand_dev.spi_read_cache_op.cmd.buswidth =
+		SPI_MEM_BUSWIDTH_1_LINE;
 	spinand_dev.spi_read_cache_op.addr.nbytes = 2U;
-	spinand_dev.spi_read_cache_op.addr.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
+	spinand_dev.spi_read_cache_op.addr.buswidth =
+		SPI_MEM_BUSWIDTH_1_LINE;
 	spinand_dev.spi_read_cache_op.dummy.nbytes = 1U;
-	spinand_dev.spi_read_cache_op.dummy.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
-	spinand_dev.spi_read_cache_op.data.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
+	spinand_dev.spi_read_cache_op.dummy.buswidth =
+		SPI_MEM_BUSWIDTH_1_LINE;
+	spinand_dev.spi_read_cache_op.data.buswidth =
+		SPI_MEM_BUSWIDTH_1_LINE;
 
 	if (plat_get_spi_nand_data(&spinand_dev) != 0) {
 		return -EINVAL;
@@ -299,12 +384,24 @@ int spi_nand_init(unsigned long long *size, unsigned int *erase_size)
 		return ret;
 	}
 
+	/*
+	 * Board-specific workaround for GD5F1GM7U.
+	 *
+	 * Do not run this on GD5F1GM7R (0x81) or GM9 variants.
+	 */
+	if (id[1] == GD5F1GM7_ID_U) {
+		ret = gd5f1gm7_unlock();
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
 	ret = spi_nand_read_reg(SPI_NAND_REG_CFG, &spinand_dev.cfg_cache);
 	if (ret != 0) {
 		return ret;
 	}
 
-	ret = spi_nand_quad_enable(id[1]);
+	ret = spi_nand_quad_enable();
 	if (ret != 0) {
 		return ret;
 	}

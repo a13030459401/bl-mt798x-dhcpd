@@ -18,7 +18,7 @@
 	config {
 		bootcmd = "mtkboardboot";
 		blink_led = "red:power";
-		system_led = "green:system";
+		system_led = "blue:internet";
 	};
 
 	mtd-layout {
@@ -26,22 +26,9 @@
 			label = "default";
 			// mtd layout for clt_r30b1 stock ubi or openwrt-stock/immortalwrt-stock firmware
 			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),2048k(Factory),2048k(fip),64M(ubi),32M(data)";
-		};
-
-		layout@1 {
-			label = "immortalwrt-112m";
-			// mtd layout for immortalwrt/openwrt 112M ubi firmware
-			mtdids = "nmbm0=nmbm0";
 			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),2048k(Factory),2048k(fip),112M(ubi)";
 		};
 
-		layout@2 {
-			label = "qwrt";
-			// mtd layout for lean qwrt
-			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),2048k(Factory),2048k(fip),1024k(rsv0),110M(ubi)";
-		};
 	};
 
 	gpio-keys {
@@ -88,6 +75,7 @@
 		led-4 {
 			label = "blue:internet";
 			gpios = <&pio 11 GPIO_ACTIVE_LOW>;
+
 		};
 
 		led-5 {

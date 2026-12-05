@@ -16,7 +16,7 @@ on:
       REPO_URL:
         description: 'Source repository'
         required: true
-        default: 'https://github.com/Yuzhii0718/bl-mt798x-dhcpd'
+        default: 'https://github.com/a13030459401/bl-mt798x-dhcpd'
         type: string
       REPO_BRANCH:
         description: 'Repository branch'
@@ -55,7 +55,7 @@ env:
 
 jobs:
   build-atf:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     permissions:
       contents: write
@@ -93,16 +93,26 @@ jobs:
 
       - name: Checkout source
         working-directory: /workdir
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           df -hT $PWD
-          git clone $REPO_URL -b $REPO_BRANCH bl-mt798x-dhcpd
+          REPO_URL_IN="${REPO_URL:-https://github.com/a13030459401/bl-mt798x-dhcpd}"
+          REPO_BRANCH_IN="${REPO_BRANCH:-master}"
+          if [[ "$REPO_URL_IN" == "https://github.com/${GITHUB_REPOSITORY}"* ]] && [ -n "${GITHUB_TOKEN:-}" ]; then
+            AUTH_B64=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_B64" clone "$REPO_URL_IN" -b "$REPO_BRANCH_IN" bl-mt798x-dhcpd
+          else
+            git clone "$REPO_URL_IN" -b "$REPO_BRANCH_IN" bl-mt798x-dhcpd
+          fi
           ln -sf /workdir/bl-mt798x-dhcpd $GITHUB_WORKSPACE/bl-mt798x-dhcpd
 
       - name: Install ATF build dependencies
         shell: bash
         run: |
           set -euo pipefail
-          sudo -E apt-get -qq install $(cat bl-mt798x-dhcpd/depends/ubuntu-22.04)
+          sudo -E apt-get -qq install $(cat bl-mt798x-dhcpd/depends/ubuntu-24.04)
+          if ! command -v npm >/dev/null 2>&1; then sudo -E apt-get -qq install nodejs npm; fi
 
       - name: Generate .config
         shell: bash
@@ -203,7 +213,7 @@ jobs:
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Upload artifacts to Actions
-        uses: actions/upload-artifact@main
+        uses: actions/upload-artifact@v7
         if: steps.organize.outputs.status == 'success' && !cancelled()
         with:
           name: ${{ env.FILE_DATE }}-bl2-preloader
@@ -237,13 +247,12 @@ jobs:
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Publish to GitHub Release
-        uses: softprops/action-gh-release@v2.1.0
+        uses: softprops/action-gh-release@v3
         if: steps.tag.outputs.status == 'success' && !cancelled() && env.UPLOAD_RELEASE == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           files: bl-mt798x-dhcpd/upload/*
-          release_name: ${{ env.FILE_DATE }}-bl2-preloader
           name: ${{ env.FILE_DATE }}-bl2-preloader
           tag_name: ${{ steps.tag.outputs.release_tag }}
           body_path: release.txt

@@ -25,14 +25,7 @@
 		layout@0 {
 			label = "default";
 			// mtd layout for stock 64m ubi firmware
-			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),2048k(factory),2048k(fip),65536k(ubi)";
-		};
-
-		layout@1 {
-			label = "expand(114m)";
-			// mtd layout for 114m ubi firmware
-			mtdids = "nmbm0=nmbm0";
+			mtdids = "spi-nand0=spi-nand0";
 			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),2048k(factory),2048k(fip),116736k(ubi)";
 		};
 
@@ -41,16 +34,18 @@
 	gpio-keys {
 		compatible = "gpio-keys";
 
-		reset-button {
+		reset {
 			label = "reset";
 			linux,code = <KEY_RESTART>;
 			gpios = <&pio 1 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
 		};
 
-		mesh-button {
-			label = "mesh";
-			linux,code = <BTN_9>;
+		wps {
+			label = "wps";
+			linux,code = <KEY_WPS_BUTTON>;
 			gpios = <&pio 0 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
 		};
 	};
 

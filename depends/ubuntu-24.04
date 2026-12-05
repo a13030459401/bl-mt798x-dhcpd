@@ -1,0 +1,1 @@
+gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi build-essential flex bison libssl-dev device-tree-compiler qemu-user-static python3 rename tar xz-utils

@@ -809,6 +809,16 @@ static void spi_nand_set_data_via_pp(struct nand_device *nand_dev,
 
 	nand_dev->page_size = htole32(pp->page_size);
 	nand_dev->oob_size = htole32(pp->spare_per_page);
+
+	/* W25N01KV: use the 96-byte OOB geometry for this device. */
+	if (pp->manufactuere_id == 0xef &&
+	    strncmp(pp->device_model, "W25N01KV", 8) == 0 &&
+	    (pp->device_model[8] == '\0' || pp->device_model[8] == ' ') &&
+	    nand_dev->page_size == 2048U &&
+	    nand_dev->oob_size == 64U) {
+		nand_dev->oob_size = 96U;
+		NOTICE("W25N01KV: parameter-page OOB corrected from 64 to 96\n");
+	}
 	nand_dev->nb_planes = pp->plane_addr_bits + 1;
 	nand_dev->block_size = htole32(pp->pages_per_block) *
 			       htole32(pp->page_size);
