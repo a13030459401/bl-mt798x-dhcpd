@@ -39,17 +39,20 @@ RUN apt-get update -qq && \
       patch \
       perl \
       pkg-config \
+      python-is-python3 \
       python3 \
       python3-dev \
       python3-pil \
       python3-pyelftools \
       python3-setuptools \
       python3-yaml \
+      qemu-user-static \
       rename \
       rsync \
       sudo \
       tar \
       tzdata \
+      u-boot-tools \
       unzip \
       uuid-dev \
       wget \

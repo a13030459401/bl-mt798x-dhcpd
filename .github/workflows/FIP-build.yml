@@ -590,6 +590,9 @@ jobs:
           VARIANTS_TO_BUILD=($VARIANT_INPUT)
         fi
 
+        failed_count=0
+        built_count=0
+
         # Compile each version and cache outputs in separate temp directories
         for version in "${SUPPORTED_VERSIONS[@]}"; do
           echo "Preparing FIP for version ${version}..."
@@ -681,7 +684,10 @@ jobs:
               fi
 
               if [ "$build_rc" -ne 0 ]; then
+                failed_count=$((failed_count + 1))
                 echo "Build failed: soc=$soc model=$model_name version=$version variant=$VARIANT (rc=$build_rc), continuing to next"
+              else
+                built_count=$((built_count + 1))
               fi
             done
           done
@@ -703,7 +709,13 @@ jobs:
         for version in "${SUPPORTED_VERSIONS[@]}"; do
           rm -rf "temp_output_${version}"
         done
-        
+
+        fip_total=$(find output -maxdepth 1 -type f -name 'fip-*.bin' | wc -l)
+        if [ "$fip_total" -eq 0 ] || [ "$failed_count" -gt 0 ]; then
+          echo "Error: FIP build failed (built=${built_count}, failed=${failed_count}, fip_files=${fip_total})." >&2
+          exit 1
+        fi
+
         echo "FILE_DATE=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_ENV
         echo "status=success" >> $GITHUB_OUTPUT
 
