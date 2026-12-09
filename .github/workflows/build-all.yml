@@ -82,13 +82,64 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 env:
   TZ: Asia/Shanghai
 
 jobs:
+  prepare-builder:
+    name: Prepare Permanent Builder Image (GHCR)
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      env_tag: ${{ steps.meta.outputs.env_tag }}
+
+    steps:
+      - name: Checkout builder inputs
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/docker
+            depends
+            uboot-mtk-20250711/failsafe/embedded/package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Ensure permanent GHCR builder image exists
+        id: meta
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ENV_TAG="env-$(sha256sum .github/docker/Dockerfile.builder depends/ubuntu-24.04 uboot-mtk-20250711/failsafe/embedded/package.json | sha256sum | cut -c1-12)"
+          IMAGE_BASE="ghcr.io/${OWNER_LC}/bl-mt798x-builder"
+          IMAGE_TAGGED="${IMAGE_BASE}:${ENV_TAG}"
+          IMAGE_LATEST="${IMAGE_BASE}:latest"
+
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+          if docker manifest inspect "${IMAGE_TAGGED}" >/dev/null 2>&1; then
+            echo "Permanent builder image cache HIT: ${IMAGE_TAGGED}"
+          else
+            echo "Permanent builder image cache MISS; building and pushing ${IMAGE_TAGGED}..."
+            docker build \
+              -f .github/docker/Dockerfile.builder \
+              -t "${IMAGE_TAGGED}" \
+              -t "${IMAGE_LATEST}" \
+              .
+            docker push "${IMAGE_TAGGED}"
+            docker push "${IMAGE_LATEST}"
+          fi
+
+          echo "image=${IMAGE_TAGGED}" >> "$GITHUB_OUTPUT"
+          echo "env_tag=${ENV_TAG}" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build Shard ${{ matrix.shard }}/6
+    needs: prepare-builder
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -101,15 +152,24 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Install build dependencies
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ needs.prepare-builder.outputs.env_tag }}-${{ inputs.version || 'SP2' }}-${{ inputs.variant || 'default' }}-shard-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ needs.prepare-builder.outputs.env_tag }}-${{ inputs.version || 'SP2' }}-${{ inputs.variant || 'default' }}-shard-${{ matrix.shard }}-
+            ccache-${{ needs.prepare-builder.outputs.env_tag }}-
+
+      - name: Pull permanent builder image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(cat depends/ubuntu-24.04)
-          if ! command -v npm >/dev/null 2>&1; then
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs npm
-          fi
+          mkdir -p "${RUNNER_TEMP}/ccache"
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "${{ needs.prepare-builder.outputs.image }}"
 
       - name: Compile shard models
         shell: bash
@@ -118,35 +178,60 @@ jobs:
           EXTRA_OPTION="${{ inputs.extra_option || 'multi_layout' }}"
           case "$EXTRA_OPTION" in
             multi_layout)
-              export MULTI_LAYOUT=1
-              export FIXED_MTDPARTS=1
+              MULTI_LAYOUT=1
+              FIXED_MTDPARTS=1
               ;;
             dis_fixed_mtdparts)
-              export MULTI_LAYOUT=0
-              export FIXED_MTDPARTS=0
+              MULTI_LAYOUT=0
+              FIXED_MTDPARTS=0
               ;;
             *)
-              export MULTI_LAYOUT=0
-              export FIXED_MTDPARTS=1
+              MULTI_LAYOUT=0
+              FIXED_MTDPARTS=1
               ;;
           esac
 
-          export VERSION="${{ inputs.version || 'SP2' }}"
-          export VARIANT="${{ inputs.variant || 'default' }}"
-          export SOC_FILTER="${{ inputs.soc_filter || 'all' }}"
-          export MODEL="${{ inputs.model || 'all' }}"
-          export FSTHEME="${{ inputs.fstheme || 'bootstrap' }}"
-          export FIP_COMPRESS="${{ (inputs.compress_fip == true || inputs.compress_fip == 'true') && '1' || '0' }}"
-          export COPY_BL2="${{ (inputs.copy_bl2 == true || inputs.copy_bl2 == 'true') && '1' || '0' }}"
-          export SIMG="${{ (inputs.simg == true || inputs.simg == 'true') && '1' || '0' }}"
-          export TELNETD=1
-          export NET_ABORT=1
-          export IPADDR="192.168.1.1"
-          export SHARD_INDEX="${{ matrix.shard }}"
-          export SHARD_TOTAL=6
+          FIP_COMPRESS="${{ (inputs.compress_fip == true || inputs.compress_fip == 'true') && '1' || '0' }}"
+          COPY_BL2="${{ (inputs.copy_bl2 == true || inputs.copy_bl2 == 'true') && '1' || '0' }}"
+          SIMG="${{ (inputs.simg == true || inputs.simg == 'true') && '1' || '0' }}"
 
           chmod +x ./build.sh ./build_all.sh
-          ./build_all.sh
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e TZ=Asia/Shanghai \
+            -e CCACHE_DIR=/ccache \
+            -e CCACHE_BASEDIR=/work \
+            -e CCACHE_NOHASHDIR=true \
+            -e CCACHE_COMPILERCHECK=content \
+            -e CCACHE_COMPRESS=true \
+            -e CCACHE_MAXSIZE=2G \
+            -e VERSION="${{ inputs.version || 'SP2' }}" \
+            -e VARIANT="${{ inputs.variant || 'default' }}" \
+            -e SOC_FILTER="${{ inputs.soc_filter || 'all' }}" \
+            -e MODEL="${{ inputs.model || 'all' }}" \
+            -e FSTHEME="${{ inputs.fstheme || 'bootstrap' }}" \
+            -e MULTI_LAYOUT="${MULTI_LAYOUT}" \
+            -e FIXED_MTDPARTS="${FIXED_MTDPARTS}" \
+            -e FIP_COMPRESS="${FIP_COMPRESS}" \
+            -e COPY_BL2="${COPY_BL2}" \
+            -e SIMG="${SIMG}" \
+            -e TELNETD=1 \
+            -e NET_ABORT=1 \
+            -e IPADDR="192.168.1.1" \
+            -e SHARD_INDEX="${{ matrix.shard }}" \
+            -e SHARD_TOTAL=6 \
+            -e SUMMARY_FILE="shard_summary.md" \
+            -v "$PWD:/work" \
+            -v "${RUNNER_TEMP}/ccache:/ccache" \
+            -w /work \
+            "${{ needs.prepare-builder.outputs.image }}" \
+            bash -lc 'ccache -z >/dev/null 2>&1 || true; rc=0; ./build_all.sh || rc=$?; echo "=== ccache stats ==="; ccache -s || true; exit $rc'
+
+          if [ -f shard_summary.md ]; then
+            cat shard_summary.md >> "$GITHUB_STEP_SUMMARY"
+            rm -f shard_summary.md
+          fi
 
       - name: Stage shard artifacts
         if: always()

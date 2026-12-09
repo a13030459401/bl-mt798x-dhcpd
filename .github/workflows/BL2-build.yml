@@ -59,6 +59,7 @@ jobs:
 
     permissions:
       contents: write
+      packages: write
 
     steps:
       - name: Configuration check
@@ -81,15 +82,11 @@ jobs:
             echo "UPLOAD_RELEASE=false" >> $GITHUB_ENV
           fi
 
-      - name: Initialize build environment
-        env:
-          DEBIAN_FRONTEND: noninteractive
+      - name: Initialize workdir
         run: |
-          sudo -E apt-get -qq update
-          sudo -E apt-get -qq install git rename tar
-          sudo timedatectl set-timezone "$TZ"
           sudo mkdir -p /workdir
           sudo chown $USER:$GROUPS /workdir
+          mkdir -p "${RUNNER_TEMP}/ccache"
 
       - name: Checkout source
         working-directory: /workdir
@@ -107,12 +104,48 @@ jobs:
           fi
           ln -sf /workdir/bl-mt798x-dhcpd $GITHUB_WORKSPACE/bl-mt798x-dhcpd
 
-      - name: Install ATF build dependencies
+      - name: Prepare permanent builder image (GHCR)
+        id: builder
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          sudo -E apt-get -qq install $(cat bl-mt798x-dhcpd/depends/ubuntu-24.04)
-          if ! command -v npm >/dev/null 2>&1; then sudo -E apt-get -qq install nodejs npm; fi
+          cd bl-mt798x-dhcpd
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ENV_TAG="env-$(sha256sum .github/docker/Dockerfile.builder depends/ubuntu-24.04 uboot-mtk-20250711/failsafe/embedded/package.json | sha256sum | cut -c1-12)"
+          IMAGE_BASE="ghcr.io/${OWNER_LC}/bl-mt798x-builder"
+          IMAGE_TAGGED="${IMAGE_BASE}:${ENV_TAG}"
+          IMAGE_LATEST="${IMAGE_BASE}:latest"
+
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+          if docker manifest inspect "${IMAGE_TAGGED}" >/dev/null 2>&1; then
+            echo "Permanent builder image cache HIT: ${IMAGE_TAGGED}"
+            docker pull "${IMAGE_TAGGED}"
+          else
+            echo "Permanent builder image cache MISS; building and pushing ${IMAGE_TAGGED}..."
+            docker build \
+              -f .github/docker/Dockerfile.builder \
+              -t "${IMAGE_TAGGED}" \
+              -t "${IMAGE_LATEST}" \
+              .
+            docker push "${IMAGE_TAGGED}"
+            docker push "${IMAGE_LATEST}"
+          fi
+
+          echo "BUILDER_IMAGE=${IMAGE_TAGGED}" >> "$GITHUB_ENV"
+          echo "env_tag=${ENV_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-bl2-${{ steps.builder.outputs.env_tag }}-${{ env.CONFIG_ATF_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            ccache-bl2-${{ steps.builder.outputs.env_tag }}-${{ env.CONFIG_ATF_VERSION }}-
+            ccache-bl2-${{ steps.builder.outputs.env_tag }}-
+            ccache-${{ steps.builder.outputs.env_tag }}-
 
       - name: Generate .config
         shell: bash
@@ -140,7 +173,9 @@ jobs:
           echo "CONFIG_BUILD_LOG=y" >> .config
 
           # Run defconfig to fill in missing values
-          make defconfig 2>&1 || true
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v /workdir:/workdir -w /workdir/bl-mt798x-dhcpd "$BUILDER_IMAGE" \
+            make defconfig 2>&1 || true
 
           # Show final .config
           echo "=== Generated .config ==="
@@ -180,8 +215,15 @@ jobs:
           cd bl-mt798x-dhcpd
           chmod +x ./build.sh
           chmod +x ./compile_atf.sh
-          # Use make build target
-          make build 2>&1
+          # Use make build target inside permanent builder container
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e TZ=Asia/Shanghai \
+            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/workdir/bl-mt798x-dhcpd \
+            -e CCACHE_NOHASHDIR=true -e CCACHE_COMPILERCHECK=content \
+            -e CCACHE_COMPRESS=true -e CCACHE_MAXSIZE=2G \
+            -v /workdir:/workdir -v "${RUNNER_TEMP}/ccache:/ccache" \
+            -w /workdir/bl-mt798x-dhcpd "$BUILDER_IMAGE" \
+            make build 2>&1
           echo "FILE_DATE=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_ENV
           echo "status=success" >> $GITHUB_OUTPUT
 
@@ -197,7 +239,8 @@ jobs:
 
           # Try to timestamp output_bl2 files
           if [ -d "output_bl2" ]; then
-            rename "s/(.*)\.(.*)/\$1_${TIMESTAMP}.\$2/" output_bl2/* || true
+            docker run --rm -u "$(id -u):$(id -g)" -v /workdir:/workdir -w /workdir/bl-mt798x-dhcpd "$BUILDER_IMAGE" \
+              bash -lc "shopt -s nullglob; files=(output_bl2/*); [ \${#files[@]} -gt 0 ] && rename 's/(.*)\.(.*)/\$1_${TIMESTAMP}.\$2/' \"\${files[@]}\" || true"
           fi
 
           mkdir -p upload

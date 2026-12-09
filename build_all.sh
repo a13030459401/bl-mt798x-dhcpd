@@ -260,9 +260,16 @@ chmod +x ./build.sh
 
 embed_dir="uboot-mtk-20250711/failsafe/embedded"
 if [ -f "${embed_dir}/package.json" ] && { [ ! -f "${embed_dir}/.npm-install-done" ] || [ ! -d "${embed_dir}/node_modules/terser" ]; }; then
-	echo "[SETUP] Installing failsafe JS build dependencies..."
-	(cd "${embed_dir}" && npm install --no-audit --no-fund)
-	touch "${embed_dir}/.npm-install-done"
+	if [ -d "/opt/failsafe-embedded/node_modules/terser" ]; then
+		echo "[SETUP] Using pre-cached failsafe JS dependencies from /opt/failsafe-embedded..."
+		rm -rf "${embed_dir}/node_modules"
+		cp -a /opt/failsafe-embedded/node_modules "${embed_dir}/node_modules"
+		touch "${embed_dir}/.npm-install-done"
+	else
+		echo "[SETUP] Installing failsafe JS build dependencies..."
+		(cd "${embed_dir}" && npm install --no-audit --no-fund)
+		touch "${embed_dir}/.npm-install-done"
+	fi
 fi
 
 if [ "${SHARD_TOTAL}" -gt 1 ]; then

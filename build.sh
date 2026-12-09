@@ -255,6 +255,14 @@ ensure_failsafe_js_deps() {
 		return 0
 	fi
 
+	if [ -d "/opt/failsafe-embedded/node_modules/terser" ]; then
+		info "Using pre-cached failsafe JS dependencies from /opt/failsafe-embedded..."
+		rm -rf "${embed_dir}/node_modules"
+		cp -a /opt/failsafe-embedded/node_modules "${embed_dir}/node_modules"
+		touch "${marker}"
+		return 0
+	fi
+
 	command -v npm &>/dev/null || { error "npm is not installed on this system."; exit 1; }
 	info "Installing failsafe JS build dependencies..."
 	( cd "${embed_dir}" && npm install --no-audit --no-fund ) || exit 1

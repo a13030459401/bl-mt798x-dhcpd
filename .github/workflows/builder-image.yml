@@ -1,0 +1,64 @@
+# Permanent pre-built builder Docker image stored in GitHub Container Registry (GHCR)
+name: Build Permanent Builder Image
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/docker/Dockerfile.builder'
+      - 'depends/ubuntu-24.04'
+      - 'uboot-mtk-20250711/failsafe/embedded/package.json'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Force rebuild even if current tag exists in GHCR'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout builder inputs
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/docker
+            depends
+            uboot-mtk-20250711/failsafe/embedded/package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Build and push permanent builder image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild || false }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ENV_TAG="env-$(sha256sum .github/docker/Dockerfile.builder depends/ubuntu-24.04 uboot-mtk-20250711/failsafe/embedded/package.json | sha256sum | cut -c1-12)"
+          IMAGE_BASE="ghcr.io/${OWNER_LC}/bl-mt798x-builder"
+          IMAGE_TAGGED="${IMAGE_BASE}:${ENV_TAG}"
+          IMAGE_LATEST="${IMAGE_BASE}:latest"
+
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+          if [ "${FORCE_REBUILD}" != "true" ] && docker manifest inspect "${IMAGE_TAGGED}" >/dev/null 2>&1; then
+            echo "Permanent builder image already up-to-date: ${IMAGE_TAGGED}"
+            exit 0
+          fi
+
+          docker build \
+            -f .github/docker/Dockerfile.builder \
+            -t "${IMAGE_TAGGED}" \
+            -t "${IMAGE_LATEST}" \
+            .
+          docker push "${IMAGE_TAGGED}"
+          docker push "${IMAGE_LATEST}"
+          echo "Published permanent builder image: ${IMAGE_TAGGED} and ${IMAGE_LATEST}"

@@ -46,6 +46,7 @@ ptgen
 # Toolchain
 openwrt-toolchain*
 node_modules/
+.npm-install-done
 
 # Upstream
 u-boot-*/
