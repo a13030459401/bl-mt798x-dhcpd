@@ -19,15 +19,12 @@ on:
         default: 'all'
         type: string
       FIP_VERSION: 
-        description: 'FIP version selection ("all" option is only for single model builds)'
+        description: 'FIP version selection (SP2 only)'
         required: true
-        default: '2025'
+        default: 'SP2'
         type: choice
         options:
-          - 2025
-          - SP1
           - SP2
-          - all
       VARIANT:
         description: 'Build variant ("all" option is only for single model builds)'
         required: false
@@ -75,7 +72,7 @@ on:
       BUILD_LOG:
         description: 'Save build output to log file'
         required: false
-        default: 'true'
+        default: 'false'
         type: boolean
       REPO_URL:
         description: 'Source repository'
@@ -108,7 +105,7 @@ env:
   UPLOAD_TAG_NAME: ${{ github.event.inputs.MODEL }}
   REPO_URL: ${{ github.event.inputs.REPO_URL }}
   REPO_BRANCH_INPUT: ${{ github.event.inputs.REPO_BRANCH }}
-  FIP_VERSION_INPUT: ${{ github.event.inputs.FIP_VERSION || github.event.client_payload.FIP_VERSION || '2025' }}
+  FIP_VERSION_INPUT: ${{ github.event.inputs.FIP_VERSION || github.event.client_payload.FIP_VERSION || 'SP2' }}
   SSH_ACTIONS: false
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
@@ -121,7 +118,7 @@ env:
   CONFIG_COPY_BL2: ${{ github.event.inputs.COPY_BL2 || 'true' }}
   CONFIG_SIMG: ${{ github.event.inputs.SIMG || 'false' }}
   CONFIG_COMPRESS_FIP: ${{ github.event.inputs.COMPRESS_FIP || 'false' }}
-  CONFIG_BUILD_LOG: ${{ github.event.inputs.BUILD_LOG || 'true' }}
+  CONFIG_BUILD_LOG: ${{ github.event.inputs.BUILD_LOG || 'false' }}
 
 jobs:
   build:
@@ -741,33 +738,17 @@ jobs:
             fi
           done
         fi
-        # Rename files in output directory
+        # Rename strictly FIP and BL2 files in output directory
         if [ -d "output" ]; then
           docker run --rm -u "$(id -u):$(id -g)" -v /workdir:/workdir -w /workdir/bl-mt798x-dhcpd "$BUILDER_IMAGE" \
-            bash -lc "shopt -s nullglob; files=(output/*); [ \${#files[@]} -gt 0 ] && rename 's/(.*)\.(.*)/\$1_${TIMESTAMP}.\$2/' \"\${files[@]}\" || true"
+            bash -lc "shopt -s nullglob; files=(output/fip-*.bin output/bl2-*.img); [ \${#files[@]} -gt 0 ] && rename 's/(.*)\.(.*)/\$1_${TIMESTAMP}.\$2/' \"\${files[@]}\" || true"
         fi
-        # Rename files in output_gpt directory
-        if [ -d "output_gpt" ]; then
-          docker run --rm -u "$(id -u):$(id -g)" -v /workdir:/workdir -w /workdir/bl-mt798x-dhcpd "$BUILDER_IMAGE" \
-            bash -lc "shopt -s nullglob; files=(output_gpt/*); [ \${#files[@]} -gt 0 ] && rename 's/(.*)\.(.*)/\$1_${TIMESTAMP}.\$2/' \"\${files[@]}\" || true"
-        fi
-        # Move files to upload directory (binaries, logs, GPT, model lists)
+        # Copy strictly FIP (.bin) and BL2 (.img) files to upload directory
         mkdir -p upload
-        if [ -d "output" ]; then
-          cp -r output/* upload/ || true
-        fi
-        if [ -d "output_gpt" ]; then
-          cp -r output_gpt/* upload/ || true
-        fi
-        if [ -d "model_lists" ]; then
-          cp -r model_lists/* upload/ || true
-        fi
-
-        # Compress all logs into a single tar.gz and remove original logs
-        if ls upload/build-*.log >/dev/null 2>&1; then
-          tar -czf upload/build-logs_${TIMESTAMP}.tar.gz upload/build-*.log
-          rm -f upload/build-*.log
-        fi
+        shopt -s nullglob
+        for f in output/fip-*.bin output/bl2-*.img; do
+          cp -f "$f" upload/
+        done
 
         echo "FIRMWARE=$PWD" >> $GITHUB_ENV
         echo "status=success" >> $GITHUB_OUTPUT
@@ -778,7 +759,8 @@ jobs:
       with:
         name: ${{ env.FILE_DATE }}-${{ env.UPLOAD_TAG_NAME }}
         path: |
-          bl-mt798x-dhcpd/upload/*
+          bl-mt798x-dhcpd/upload/fip-*.bin
+          bl-mt798x-dhcpd/upload/bl2-*.img
 
     - name: Generate release notes
       id: tag
@@ -850,12 +832,45 @@ jobs:
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Publish to GitHub Release
-      uses: softprops/action-gh-release@v3
       if: steps.tag.outputs.status == 'success' && !cancelled() && env.UPLOAD_RELEASE == 'true'
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        files: bl-mt798x-dhcpd/upload/*
-        name: ${{ env.FILE_DATE }}-${{ env.UPLOAD_TAG_NAME }}
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        REL_TAG: ${{ steps.tag.outputs.release_tag }}
+        REL_NAME: ${{ env.FILE_DATE }}-${{ env.UPLOAD_TAG_NAME }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        assets=(bl-mt798x-dhcpd/upload/fip-*.bin bl-mt798x-dhcpd/upload/bl2-*.img)
+        total=${#assets[@]}
+        if [ "$total" -eq 0 ]; then
+          echo "Error: no FIP/BL2 files found in bl-mt798x-dhcpd/upload." >&2
+          exit 1
+        fi
+
+        if ! gh release view "$REL_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          gh release create "$REL_TAG" \
+            --repo "${{ github.repository }}" \
+            --target "${{ env.SOURCE_SHA }}" \
+            --title "$REL_NAME" \
+            --notes-file release.txt \
+            --draft
+        fi
+
+        batch_size=15
+        for ((i = 0; i < total; i += batch_size)); do
+          batch=("${assets[@]:i:batch_size}")
+          attempt=1
+          until gh release upload "$REL_TAG" "${batch[@]}" --clobber --repo "${{ github.repository }}"; do
+            if [ "$attempt" -ge 4 ]; then
+              echo "Error: failed uploading batch starting at index ${i}." >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+            attempt=$((attempt + 1))
+          done
+          sleep 1
+        done
+
+        gh release edit "$REL_TAG" --draft=false --repo "${{ github.repository }}"
+        echo "Published Release ${REL_TAG} with ${total} FIP/BL2 files."
