@@ -24,6 +24,7 @@
 #include <linux/spi/spi-mem.h>
 #else
 #include <errno.h>
+#include <memalign.h>
 #include <watchdog.h>
 #include <spi.h>
 #include <spi-mem.h>
@@ -698,7 +699,7 @@ static int spinand_mtd_write(struct mtd_info *mtd, loff_t to,
 	bool enable_ecc = false;
 	int ret = 0;
 
-	if (ops->mode != MTD_OPS_RAW && mtd->ooblayout)
+	if (ops->mode != MTD_OPS_RAW && spinand->eccinfo.ooblayout)
 		enable_ecc = true;
 
 #ifndef __UBOOT__
@@ -741,9 +742,20 @@ static bool spinand_isbad(struct nand_device *nand, const struct nand_pos *pos)
 		.oobbuf.in = marker,
 		.mode = MTD_OPS_RAW,
 	};
+	int ret;
 
-	spinand_select_target(spinand, pos->target);
-	spinand_read_page(spinand, &req, false);
+	ret = spinand_select_target(spinand, pos->target);
+	if (ret)
+		return false;
+
+	ret = spinand_ecc_enable(spinand, false);
+	if (ret)
+		return false;
+
+	ret = spinand_read_page(spinand, &req, false);
+	if (ret)
+		return false;
+
 	if (marker[0] != 0xff || marker[1] != 0xff)
 		return true;
 
@@ -787,7 +799,7 @@ static int spinand_markbad(struct nand_device *nand, const struct nand_pos *pos)
 	if (ret)
 		return ret;
 
-	ret = spinand_write_enable_op(spinand);
+	ret = spinand_ecc_enable(spinand, false);
 	if (ret)
 		return ret;
 
@@ -1971,7 +1983,13 @@ static int spinand_init(struct spinand_device *spinand)
 	 * We need a scratch buffer because the spi_mem interface requires that
 	 * buf passed in spi_mem_op->data.buf be DMA-able.
 	 */
+#ifdef __UBOOT__
+	spinand->scratchbuf = malloc_cache_aligned(SPINAND_MAX_ID_LEN);
+	if (spinand->scratchbuf)
+		memset(spinand->scratchbuf, 0, SPINAND_MAX_ID_LEN);
+#else
 	spinand->scratchbuf = kzalloc(SPINAND_MAX_ID_LEN, GFP_KERNEL);
+#endif
 	if (!spinand->scratchbuf)
 		return -ENOMEM;
 
@@ -1980,13 +1998,20 @@ static int spinand_init(struct spinand_device *spinand)
 		goto err_free_bufs;
 
 	/*
-	 * Use kzalloc() instead of devm_kzalloc() here, because some drivers
-	 * may use this buffer for DMA access.
-	 * Memory allocated by devm_ does not guarantee DMA-safe alignment.
+	 * Use cache-aligned allocation instead of devm_kzalloc() here,
+	 * because drivers use this buffer for DMA access.
 	 */
+#ifdef __UBOOT__
+	spinand->databuf = malloc_cache_aligned(nanddev_page_size(nand) +
+						nanddev_per_page_oobsize(nand));
+	if (spinand->databuf)
+		memset(spinand->databuf, 0,
+		       nanddev_page_size(nand) + nanddev_per_page_oobsize(nand));
+#else
 	spinand->databuf = kzalloc(nanddev_page_size(nand) +
 			       nanddev_per_page_oobsize(nand),
 			       GFP_KERNEL);
+#endif
 	if (!spinand->databuf) {
 		ret = -ENOMEM;
 		goto err_free_bufs;

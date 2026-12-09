@@ -24,6 +24,7 @@
 #define GD5F1GM7_ID_U			0x91U
 
 /* SPI NAND command */
+#define SPI_NAND_OP_WRITE_DISABLE	0x04U
 #define SPI_NAND_OP_WRITE_ENABLE	0x06U
 
 static struct spinand_device spinand_dev;
@@ -81,6 +82,18 @@ static int spi_nand_write_enable(void)
 	return spi_mem_exec_op(&op);
 }
 
+static int spi_nand_write_disable(void)
+{
+	struct spi_mem_op op;
+
+	zeromem(&op, sizeof(op));
+
+	op.cmd.opcode = SPI_NAND_OP_WRITE_DISABLE;
+	op.cmd.buswidth = SPI_MEM_BUSWIDTH_1_LINE;
+
+	return spi_mem_exec_op(&op);
+}
+
 /*
  * Board-specific workaround for GigaDevice GD5F1GM7U.
  *
@@ -93,6 +106,15 @@ static int gd5f1gm7_unlock(void)
 	uint8_t protect;
 	int ret;
 
+	ret = spi_nand_read_reg(GD5F1GM7_REG_BLOCK_LOCK, &protect);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (protect == 0U) {
+		return 0;
+	}
+
 	ret = spi_nand_read_reg(SPI_NAND_REG_CFG, &cfg);
 	if (ret != 0) {
 		return ret;
@@ -104,8 +126,8 @@ static int gd5f1gm7_unlock(void)
 	 * a complete power cycle.
 	 */
 	if ((cfg & GD5F1GM7_CFG_BPL) != 0U) {
-		ERROR("GD5F1GM7: BPL set, B0h=0x%02x; power-cycle required\n",
-		      cfg);
+		ERROR("GD5F1GM7: locked (A0h=0x%02x) with BPL set (B0h=0x%02x); power-cycle required\n",
+		      protect, cfg);
 		return -EACCES;
 	}
 
@@ -115,6 +137,13 @@ static int gd5f1gm7_unlock(void)
 	}
 
 	ret = spi_nand_write_reg(GD5F1GM7_REG_BLOCK_LOCK, 0x00U);
+	if (ret != 0) {
+		(void)spi_nand_write_disable();
+		return ret;
+	}
+
+	/* SET FEATURE does not consume WEL; clear WEL explicitly. */
+	ret = spi_nand_write_disable();
 	if (ret != 0) {
 		return ret;
 	}
@@ -389,7 +418,7 @@ int spi_nand_init(unsigned long long *size, unsigned int *erase_size)
 	 *
 	 * Do not run this on GD5F1GM7R (0x81) or GM9 variants.
 	 */
-	if (id[1] == GD5F1GM7_ID_U) {
+	if ((id[1] == GD5F1GM7_ID_U) && (id[2] != 0x01U)) {
 		ret = gd5f1gm7_unlock();
 		if (ret != 0) {
 			return ret;

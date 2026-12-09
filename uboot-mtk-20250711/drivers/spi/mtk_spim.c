@@ -9,6 +9,7 @@
 #include <cpu_func.h>
 #include <div64.h>
 #include <dm.h>
+#include <memalign.h>
 #include <spi.h>
 #include <spi-mem.h>
 #include <stdbool.h>
@@ -450,8 +451,10 @@ static int mtk_spim_exec_op(struct spi_slave *slave,
 	struct udevice *bus = dev_get_parent(slave->dev);
 	struct mtk_spim_priv *priv = dev_get_priv(bus);
 	u32 reg_val, nio = 1, tx_size;
+	bool rx_unaligned = false;
+	size_t rx_map_size = 0;
+	char *rx_tmp_buf = NULL;
 	char *tx_tmp_buf;
-	char *rx_tmp_buf;
 	int i, ret = 0;
 
 	mtk_spim_reset(priv);
@@ -541,17 +544,22 @@ static int mtk_spim_exec_op(struct spi_slave *slave,
 	}
 
 	if (op->data.dir == SPI_MEM_DATA_IN) {
-		if (!IS_ALIGNED((size_t)op->data.buf.in, 4)) {
-			rx_tmp_buf = kzalloc(op->data.nbytes, GFP_KERNEL);
+		rx_map_size = ALIGN(op->data.nbytes, ARCH_DMA_MINALIGN);
+		rx_unaligned = !IS_ALIGNED((size_t)op->data.buf.in,
+					   ARCH_DMA_MINALIGN) ||
+			       !IS_ALIGNED(op->data.nbytes, ARCH_DMA_MINALIGN);
+		if (rx_unaligned) {
+			rx_tmp_buf = malloc_cache_aligned(rx_map_size);
 			if (!rx_tmp_buf) {
 				ret = -ENOMEM;
 				goto tx_unmap;
 			}
+			memset(rx_tmp_buf, 0, rx_map_size);
 		} else {
 			rx_tmp_buf = op->data.buf.in;
 		}
 
-		priv->rx_dma = dma_map_single(rx_tmp_buf, op->data.nbytes,
+		priv->rx_dma = dma_map_single(rx_tmp_buf, rx_map_size,
 					      DMA_FROM_DEVICE);
 		if (dma_mapping_error(priv->dev, priv->rx_dma)) {
 			ret = -ENOMEM;
@@ -575,8 +583,7 @@ static int mtk_spim_exec_op(struct spi_slave *slave,
 	if (ret)
 		goto rx_unmap;
 
-	if (op->data.dir == SPI_MEM_DATA_IN &&
-	    !IS_ALIGNED((size_t)op->data.buf.in, 4))
+	if (op->data.dir == SPI_MEM_DATA_IN && rx_unaligned)
 		memcpy(op->data.buf.in, rx_tmp_buf, op->data.nbytes);
 
 rx_unmap:
@@ -592,10 +599,9 @@ rx_unmap:
 
 	if (op->data.dir == SPI_MEM_DATA_IN)
 		dma_unmap_single(priv->rx_dma,
-				 op->data.nbytes, DMA_FROM_DEVICE);
+				 rx_map_size, DMA_FROM_DEVICE);
 rx_free:
-	if (op->data.dir == SPI_MEM_DATA_IN &&
-	    !IS_ALIGNED((size_t)op->data.buf.in, 4))
+	if (op->data.dir == SPI_MEM_DATA_IN && rx_unaligned)
 		kfree(rx_tmp_buf);
 tx_unmap:
 	dma_unmap_single(priv->tx_dma,

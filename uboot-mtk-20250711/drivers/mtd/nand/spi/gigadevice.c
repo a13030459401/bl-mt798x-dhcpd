@@ -92,9 +92,9 @@ static int gd5fxgq4xa_ooblayout_free(struct mtd_info *mtd, int section,
 		region->offset = 16 * section;
 		region->length = 8;
 	} else {
-		/* section 0 has one byte reserved for bad block mark */
-		region->offset = 1;
-		region->length = 7;
+		/* section 0 has two bytes reserved for bad block mark */
+		region->offset = 2;
+		region->length = 6;
 	}
 	return 0;
 }
@@ -146,9 +146,9 @@ static int gd5fxgqx_variant2_ooblayout_free(struct mtd_info *mtd, int section,
 	if (section)
 		return -ERANGE;
 
-	/* Reserve 1 bytes for the BBM. */
-	region->offset = 1;
-	region->length = 63;
+	/* Reserve 2 bytes for the BBM. */
+	region->offset = 2;
+	region->length = 62;
 
 	return 0;
 }
@@ -177,8 +177,8 @@ static int gd5fxgq4xc_ooblayout_256_free(struct mtd_info *mtd, int section,
 	if (section)
 		return -ERANGE;
 
-	oobregion->offset = 1;
-	oobregion->length = 127;
+	oobregion->offset = 2;
+	oobregion->length = 126;
 
 	return 0;
 }
@@ -200,9 +200,9 @@ static int gd5fxgqx_variant3_ooblayout_free(struct mtd_info *mtd, int section,
 	if (section)
 		return -ERANGE;
 
-	/* Reserve 1 bytes for the BBM. */
-	region->offset = 1;
-	region->length = 63;
+	/* Reserve 2 bytes for the BBM. */
+	region->offset = 2;
+	region->length = 62;
 
 	return 0;
 }
@@ -217,7 +217,7 @@ static int gd5fxgq4uexxg_ecc_get_status(struct spinand_device *spinand,
 {
 	u8 status2;
 	struct spi_mem_op op = SPINAND_GET_FEATURE_OP(GD5FXGQXXEXXG_REG_STATUS2,
-						      &status2);
+						      spinand->scratchbuf);
 	int ret;
 
 	switch (status & STATUS_ECC_MASK) {
@@ -232,6 +232,8 @@ static int gd5fxgq4uexxg_ecc_get_status(struct spinand_device *spinand,
 		ret = spi_mem_exec_op(spinand->slave, &op);
 		if (ret)
 			return ret;
+
+		status2 = spinand->scratchbuf[0];
 
 		/*
 		 * 4 ... 7 bits are flipped (1..4 can't be detected, so
@@ -259,7 +261,7 @@ static int gd5fxgq5xexxg_ecc_get_status(struct spinand_device *spinand,
 {
 	u8 status2;
 	struct spi_mem_op op = SPINAND_GET_FEATURE_OP(GD5FXGQXXEXXG_REG_STATUS2,
-						      &status2);
+						      spinand->scratchbuf);
 	int ret;
 
 	switch (status & STATUS_ECC_MASK) {
@@ -274,6 +276,8 @@ static int gd5fxgq5xexxg_ecc_get_status(struct spinand_device *spinand,
 		ret = spi_mem_exec_op(spinand->slave, &op);
 		if (ret)
 			return ret;
+
+		status2 = spinand->scratchbuf[0];
 
 		/*
 		 * 1 ... 4 bits are flipped (and corrected)
@@ -492,6 +496,26 @@ static const struct spinand_info gigadevice_spinand_table[] = {
 		     SPINAND_HAS_QE_BIT,
 		     SPINAND_ECCINFO(&gd5fxgqx_variant2_ooblayout,
 				     gd5fxgq5xexxg_ecc_get_status)),
+	SPINAND_INFO("GD5F1GM9UExxG",
+		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x91, 0x01),
+		     NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
+		     NAND_ECCREQ(8, 512),
+		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants_1gq5,
+					      &write_cache_variants,
+					      &update_cache_variants),
+		     SPINAND_HAS_QE_BIT,
+		     SPINAND_ECCINFO(&gd5fxgqx_variant2_ooblayout,
+				     gd5fxgq4uexxg_ecc_get_status)),
+	SPINAND_INFO("GD5F1GM9RExxG",
+		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x81, 0x01),
+		     NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
+		     NAND_ECCREQ(8, 512),
+		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants_1gq5,
+					      &write_cache_variants,
+					      &update_cache_variants),
+		     SPINAND_HAS_QE_BIT,
+		     SPINAND_ECCINFO(&gd5fxgqx_variant2_ooblayout,
+				     gd5fxgq4uexxg_ecc_get_status)),
 	SPINAND_INFO("GD5F1GM7UExxG",
 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x91),
 		     NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
@@ -664,74 +688,74 @@ static const struct spinand_info gigadevice_spinand_table[] = {
 			SPINAND_HAS_QE_BIT,
 			SPINAND_ECCINFO(&gd5fxgq4xc_oob_256_ops,
 					gd5fxgq4xa_ecc_get_status)),
-	/* GD5F1GQ5RExxG: 1G-bit, 2-byte ID variant */
-	SPINAND_INFO("GD5F1GQ5RExxG",
-			SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x41, 0xc8),
-			NAND_MEMORG(1, 2048, 128, 64, 1024, 20, 1, 1, 1),
-			NAND_ECCREQ(4, 512),
-			SPINAND_INFO_OP_VARIANTS(&read_cache_variants_1gq5,
-						&write_cache_variants,
-						&update_cache_variants),
-			SPINAND_HAS_QE_BIT,
-			SPINAND_ECCINFO(&gd5fxgqx_variant2_ooblayout,
-					gd5fxgq5xexxg_ecc_get_status)),
 };
 
 static int gigadevice_spinand_init(struct spinand_device *spinand)
 {
-	u8 protect;
-	u8 feature;
+	struct spi_mem_op get_bl_op =
+		SPINAND_GET_FEATURE_OP(REG_BLOCK_LOCK, spinand->scratchbuf);
+	struct spi_mem_op get_cfg_op =
+		SPINAND_GET_FEATURE_OP(REG_CFG, spinand->scratchbuf);
+	struct spi_mem_op set_bl_op =
+		SPINAND_SET_FEATURE_OP(REG_BLOCK_LOCK, spinand->scratchbuf);
+	struct spi_mem_op wren_op = SPINAND_WR_EN_DIS_OP(true);
+	struct spi_mem_op wrdi_op = SPINAND_WR_EN_DIS_OP(false);
+	u8 protect, feature;
 	int ret;
 
+	/*
+	 * GD5F1GM9UExxG (0x91, 0x01) / GD5F1GM9RExxG (0x81, 0x01):
+	 * B0h BIT(3) is BUF (1 = Buffer Read Mode, 0 = Continuous Read Mode).
+	 */
+	if ((spinand->id.data[1] == 0x91 || spinand->id.data[1] == 0x81) &&
+	    spinand->id.data[2] == 0x01)
+		return spinand_upd_cfg(spinand, BIT(3), BIT(3));
 
 	/*
-	 * GD5F1GM7U: ID 0x91
-	 * Do not apply this workaround to GD5F1GM9U (0x91, 0x01).
+	 * GD5F1GM7UExxG (2-byte ID: 0xC8, 0x91 -> repeats 0xC8, 0x91):
+	 * B0h BIT(3) is BPL (Block Protection Lock-down).
 	 */
 	if (spinand->id.data[1] != 0x91)
 		return 0;
 
-	{
-		struct spi_mem_op op =
-			SPINAND_GET_FEATURE_OP(REG_CFG, &feature);
+	ret = spi_mem_exec_op(spinand->slave, &get_bl_op);
+	if (ret)
+		return ret;
+	protect = spinand->scratchbuf[0];
+	if (!protect)
+		return 0;
 
-		ret = spi_mem_exec_op(spinand->slave, &op);
-		if (ret)
-			return ret;
-	}
+	ret = spi_mem_exec_op(spinand->slave, &get_cfg_op);
+	if (ret)
+		return ret;
+	feature = spinand->scratchbuf[0];
 
 	if (feature & GD5F1GM7_CFG_BPL) {
-		printf("GD5F1GM7: BPL set, B0h=0x%02x; power-cycle required\n",
-		       feature);
+		printf("GD5F1GM7: locked (A0h=0x%02x) with BPL set (B0h=0x%02x); power-cycle required\n",
+		       protect, feature);
 		return -EACCES;
 	}
 
-	{
-		struct spi_mem_op op = SPINAND_WR_EN_DIS_OP(true);
+	ret = spi_mem_exec_op(spinand->slave, &wren_op);
+	if (ret)
+		return ret;
 
-		ret = spi_mem_exec_op(spinand->slave, &op);
-		if (ret)
-			return ret;
+	spinand->scratchbuf[0] = 0;
+	ret = spi_mem_exec_op(spinand->slave, &set_bl_op);
+	if (ret) {
+		spi_mem_exec_op(spinand->slave, &wrdi_op);
+		return ret;
 	}
 
-	protect = 0;
-	{
-		struct spi_mem_op op =
-			SPINAND_SET_FEATURE_OP(REG_BLOCK_LOCK, &protect);
+	/* SET FEATURE does not consume WEL; clear WEL explicitly. */
+	ret = spi_mem_exec_op(spinand->slave, &wrdi_op);
+	if (ret)
+		return ret;
 
-		ret = spi_mem_exec_op(spinand->slave, &op);
-		if (ret)
-			return ret;
-	}
-
-	{
-		struct spi_mem_op op =
-			SPINAND_GET_FEATURE_OP(REG_BLOCK_LOCK, &protect);
-
-		ret = spi_mem_exec_op(spinand->slave, &op);
-		if (ret)
-			return ret;
-	}
+	ret = spi_mem_exec_op(spinand->slave, &get_bl_op);
+	if (ret)
+		return ret;
+	protect = spinand->scratchbuf[0];
 
 	if (protect) {
 		printf("GD5F1GM7: unlock failed, A0h=0x%02x\n", protect);
