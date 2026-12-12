@@ -49,7 +49,7 @@ CONFIG_CMD_PING=y
 CONFIG_CMD_SMC=y
 CONFIG_CMD_MTDPARTS=y
 CONFIG_MTDIDS_DEFAULT="nmbm0=nmbm0"
-CONFIG_MTDPARTS_DEFAULT="nmbm0:1024k(bl2),1024k(u-boot-env),2048k(fip),512k(factory),512k(art),2048k(stock-config),65536k(ubi)"
+CONFIG_MTDPARTS_DEFAULT="nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),116736k(ubi)"
 CONFIG_CMD_GL_BTN=y
 CONFIG_OF_EMBED=y
 CONFIG_ENV_OVERWRITE=y

@@ -29,14 +29,6 @@
 			mtdids = "nmbm0=nmbm0";
 			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),116736k(ubi)";
 		};
-
-		layout@1 {
-			label = "stock";
-			// mtd layout for stock layout firmware
-			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),65536k(ubi)";
-		};
-
 	};
 
 	leds {
