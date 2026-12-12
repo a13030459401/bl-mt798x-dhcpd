@@ -7,8 +7,8 @@
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
-	model = "mt7981-tplink_wma301v21";
-	compatible = "mediatek,mt7981", "mediatek,mt7981-rfb";
+	model = "mt7981-tplink_wma301_21";
+	compatible = "mediatek,mt7981", "mediatek,mt7981-rfb", "tplink,wma301_21";
 
 	chosen {
 		stdout-path = &uart0;
@@ -25,16 +25,16 @@
 	mtd-layout {
 		layout@0 {
 			label = "default";
-			// mtd layout immortalwrt/openwrt 114M ubi firmware
+			// mtd layout immortalwrt/openwrt 114M ubi firmware (protects Factory@280000 & eeprom@480000)
 			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(art),1024k(Factory),2048k(fip),116736k(ubi)";
+			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),116736k(ubi)";
 		};
 
 		layout@1 {
 			label = "stock";
 			// mtd layout for stock layout firmware
 			mtdids = "nmbm0=nmbm0";
-			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(art),1024k(Factory),2048k(fip),65536k(ubi)";
+			mtdparts = "nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),65536k(ubi)";
 		};
 
 	};

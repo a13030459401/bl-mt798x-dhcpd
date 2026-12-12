@@ -7,8 +7,8 @@
 / {
 	#address-cells = <1>;
 	#size-cells = <1>;
-	model = "mt7981-tplink_wma301v20";
-	compatible = "mediatek,mt7981", "mediatek,mt7981-rfb";
+	model = "mt7981-tplink_wma301_20";
+	compatible = "mediatek,mt7981", "mediatek,mt7981-rfb", "tplink,wma301_20";
 
 	chosen {
 		stdout-path = &uart0;
