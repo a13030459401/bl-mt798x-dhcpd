@@ -1,0 +1,133 @@
+name: Build WMA301 v21 LED test
+
+on:
+  push:
+    branches:
+      - test/wma301v21-led
+    paths:
+      - .github/workflows/build-wma301v21-test.yml
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      TZ: Asia/Shanghai
+      EXPECTED_MTDPARTS: "nmbm0:1024k(bl2),512k(u-boot-env),1024k(reserved),1024k(Factory),1024k(fip),512k(eeprom),512k(stock-config),116736k(ubi)"
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v4
+
+      - name: Prepare permanent builder image (GHCR)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ENV_TAG="env-$(sha256sum .github/docker/Dockerfile.builder depends/ubuntu-24.04 uboot-mtk-20250711/failsafe/embedded/package.json | sha256sum | cut -c1-12)"
+          IMAGE_BASE="ghcr.io/${OWNER_LC}/bl-mt798x-builder"
+          IMAGE_TAGGED="${IMAGE_BASE}:${ENV_TAG}"
+          IMAGE_LATEST="${IMAGE_BASE}:latest"
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker manifest inspect "${IMAGE_TAGGED}" >/dev/null 2>&1; then
+            echo "Builder image cache HIT: ${IMAGE_TAGGED}"
+            docker pull "${IMAGE_TAGGED}"
+          else
+            echo "Builder image cache MISS; building ${IMAGE_TAGGED}..."
+            docker build -f .github/docker/Dockerfile.builder -t "${IMAGE_TAGGED}" -t "${IMAGE_LATEST}" .
+            docker push "${IMAGE_TAGGED}"
+            docker push "${IMAGE_LATEST}"
+          fi
+          echo "BUILDER_IMAGE=${IMAGE_TAGGED}" >> "$GITHUB_ENV"
+
+      - name: Build tplink_wma301v21 (SP2, single layout, SIMG+UBI on)
+        run: |
+          set -euo pipefail
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e TZ=Asia/Shanghai -e SILENT=Y -e CCACHE_DIR=/tmp/ccache \
+            -e BOARD=tplink_wma301v21 -e VERSION=SP2 -e VARIANT=default \
+            -e MULTI_LAYOUT=0 -e FIXED_MTDPARTS=1 \
+            -e SIMG=1 -e UBIMNG=1 -e TELNETD=1 -e NET_ABORT=1 \
+            -e COPY_BL2=1 -e FSTHEME=bootstrap -e IPADDR=192.168.1.1 \
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$BUILDER_IMAGE" \
+            bash -c './build.sh'
+
+      - name: Verify image and U-Boot config
+        run: |
+          set -euo pipefail
+          echo "=== output/ ==="
+          ls -l output/
+          FIP=$(ls output/fip-*.bin)
+          test -f "$FIP"
+          echo "FIP=$FIP" >> "$GITHUB_ENV"
+          fail=0
+          check_str() {
+            if strings "$FIP" | grep -Fq "$1"; then
+              echo "OK   strings: $1"
+            else
+              echo "FAIL strings missing: $1"; fail=1
+            fi
+          }
+          check_str "mt7981-tplink_wma301_21"
+          check_str "$EXPECTED_MTDPARTS"
+          check_str "red:status"
+          check_str "green:status"
+          CFG=uboot-mtk-20250711/.config
+          for opt in CONFIG_CMD_GL_BTN CONFIG_LED_GPIO CONFIG_WEBUI_FAILSAFE_SIMG CONFIG_WEBUI_FAILSAFE_UBI CONFIG_MTK_TELNETD CONFIG_MTK_NET_ABORT CONFIG_MTK_DHCPD; do
+            if grep -qx "$opt=y" "$CFG"; then echo "OK   $opt=y"; else echo "FAIL $opt not y"; grep -n "$opt" "$CFG" || true; fail=1; fi
+          done
+          if grep -qx "CONFIG_MEDIATEK_MULTI_MTD_LAYOUT=y" "$CFG"; then
+            echo "FAIL multi mtd layout enabled"; fail=1
+          else
+            echo "OK   CONFIG_MEDIATEK_MULTI_MTD_LAYOUT off"
+          fi
+          grep -E "CONFIG_DEFAULT_DEVICE_TREE|CONFIG_MTDPARTS_DEFAULT|CONFIG_IPADDR=" "$CFG" || true
+          (cd output && md5sum * && sha256sum *) | tee checksums.txt
+          if [ "$fail" != "0" ]; then echo "Verification FAILED, not releasing"; exit 1; fi
+          echo "All verification checks passed"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wma301v21-led-test
+          path: |
+            output/
+            checksums.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="wma301v21-test-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)-r${{ github.run_number }}"
+          {
+            echo "TP-Link WMA301 v21 (2.1) LED 测试版，GitHub master 基线重新编译。"
+            echo ""
+            echo "**测灯只刷 FIP 就够了，BL2 不是必须刷。**"
+            echo ""
+            echo "## 编译参数"
+            echo "- BOARD=tplink_wma301v21, VERSION=SP2 (ATF atf-20260123), VARIANT=default (NMBM)"
+            echo "- MULTI_LAYOUT=0, FIXED_MTDPARTS=1，只保留 default 分区，无 stock 布局"
+            echo "- SIMG=1, UBIMNG=1, TELNETD=1, NET_ABORT=1, COPY_BL2=1"
+            echo "- FSTHEME=bootstrap, IPADDR=192.168.1.1"
+            echo "- mtdparts: \`$EXPECTED_MTDPARTS\`"
+            echo "- 源码 SHA: $GITHUB_SHA (master e706efb0 + 本测试 workflow)"
+            echo ""
+            echo "## 自动验证（全部通过才发布）"
+            echo "- FIP 内含 model mt7981-tplink_wma301_21、上面的 mtdparts、red:status、green:status"
+            echo "- .config: CMD_GL_BTN / LED_GPIO / WEBUI_FAILSAFE_SIMG / WEBUI_FAILSAFE_UBI / MTK_TELNETD / MTK_NET_ABORT / MTK_DHCPD 均为 y，MULTI_MTD_LAYOUT 关闭"
+            echo ""
+            echo "## 产物与校验"
+            echo '```'
+            ls -l output/
+            cat checksums.txt
+            echo '```'
+          } > release-notes.md
+          gh release create "$TAG" output/* checksums.txt \
+            --title "WMA301 v21 LED test $TAG" \
+            --notes-file release-notes.md \
+            --target "$GITHUB_SHA"
+          gh release view "$TAG" --json url -q .url
